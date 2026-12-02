@@ -15,17 +15,23 @@ export interface FieldLimit {
 export const LIMITS = {
   sensitivityDb: { min: 70, max: 130, unit: 'dB', label: 'Sensitivity' },
   powerContinuousW: { min: 1, max: 50000, unit: 'W', label: 'Continuous power' },
-  maxSplDb: { min: 80, max: 160, unit: 'dB', label: 'Max SPL' },
+  powerPeakW: { min: 1, max: 200000, unit: 'W', label: 'Peak power' },
+  maxSplDb: { min: 80, max: 160, unit: 'dB', label: 'Max SPL (continuous)' },
+  maxSplPeakDb: { min: 80, max: 170, unit: 'dB', label: 'Max SPL (peak)' },
   impedanceOhms: { min: 1, max: 100, unit: 'Ω', label: 'Impedance' },
   coverageHorizontalDeg: { min: 5, max: 360, unit: '°', label: 'Horizontal coverage' },
   coverageVerticalDeg: { min: 5, max: 360, unit: '°', label: 'Vertical coverage' },
   rearRejectionDb: { min: -60, max: 0, unit: 'dB', label: 'Rear rejection' },
 } as const satisfies Record<string, FieldLimit>
 
-type NumericField = keyof typeof LIMITS
+export type NumericField = keyof typeof LIMITS
 
-const REQUIRED_NUMBERS: NumericField[] = [
-  'sensitivityDb', 'powerContinuousW', 'maxSplDb', 'impedanceOhms', 'coverageHorizontalDeg', 'coverageVerticalDeg',
+/** Coverage is always needed: the simulator cannot place sound without it. */
+const REQUIRED_NUMBERS: NumericField[] = ['coverageHorizontalDeg', 'coverageVerticalDeg']
+
+/** Manufacturers do not all publish these. null, missing or blank means unknown. */
+const OPTIONAL_NUMBERS: NumericField[] = [
+  'sensitivityDb', 'powerContinuousW', 'powerPeakW', 'maxSplDb', 'maxSplPeakDb', 'impedanceOhms', 'rearRejectionDb',
 ]
 
 export interface SpeakerProblem {
@@ -51,8 +57,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+
 function checkNumber(value: unknown, limit: FieldLimit): string | null {
-  if (value === undefined || value === null || value === '') return `${limit.label} is missing.`
+  if (isBlank(value)) return `${limit.label} is missing.`
   const n = typeof value === 'string' ? Number(value) : value
   if (typeof n !== 'number' || !Number.isFinite(n)) return `${limit.label} must be a number, got "${String(value)}".`
   if (n < limit.min || n > limit.max) {
@@ -89,32 +97,47 @@ export function validateSpeaker(raw: unknown): { speaker?: SpeakerModel; problem
   const problems: Record<string, string> = {}
   if (!isRecord(raw)) return { problems: { speaker: 'Each speaker must be an object with named fields.' } }
 
-  const text = (field: string, required: boolean): string => {
-    const v = raw[field]
-    if (v === undefined || v === null || String(v).trim() === '') {
-      if (required) problems[field] = `${field === 'model' ? 'Model name' : 'Manufacturer'} is missing.`
-      return ''
-    }
-    return String(v).trim()
-  }
-  const manufacturer = text('manufacturer', false)
-  const model = text('model', true)
+  const text = (field: string): string => (isBlank(raw[field]) ? '' : String(raw[field]).trim())
+  const manufacturer = text('manufacturer')
+  const model = text('model')
+  if (!model) problems.model = 'Model name is missing.'
 
-  const numbers: Partial<Record<NumericField, number>> = {}
+  const n: Partial<Record<NumericField, number>> = {}
   for (const field of REQUIRED_NUMBERS) {
     const msg = checkNumber(raw[field], LIMITS[field])
     if (msg) problems[field] = msg
-    else numbers[field] = Number(raw[field])
+    else n[field] = Number(raw[field])
   }
-  let rearRejectionDb: number | undefined
-  if (raw.rearRejectionDb !== undefined && raw.rearRejectionDb !== null && raw.rearRejectionDb !== '') {
-    const msg = checkNumber(raw.rearRejectionDb, LIMITS.rearRejectionDb)
-    if (msg) problems.rearRejectionDb = msg
-    else rearRejectionDb = Number(raw.rearRejectionDb)
+  for (const field of OPTIONAL_NUMBERS) {
+    if (isBlank(raw[field])) continue
+    const msg = checkNumber(raw[field], LIMITS[field])
+    if (msg) problems[field] = msg
+    else n[field] = Number(raw[field])
+  }
+
+  if (n.sensitivityDb === undefined && n.maxSplDb === undefined && n.maxSplPeakDb === undefined &&
+    !problems.sensitivityDb && !problems.maxSplDb && !problems.maxSplPeakDb) {
+    problems.sensitivityDb = 'Needs a sensitivity or a max SPL (continuous or peak), or the app cannot work out how loud it is.'
+  }
+  if (n.maxSplDb !== undefined && n.maxSplPeakDb !== undefined && n.maxSplPeakDb < n.maxSplDb) {
+    problems.maxSplPeakDb = `Peak max SPL (${n.maxSplPeakDb} dB) is below the continuous max SPL (${n.maxSplDb} dB).`
+  }
+  if (n.powerContinuousW !== undefined && n.powerPeakW !== undefined && n.powerPeakW < n.powerContinuousW) {
+    problems.powerPeakW = `Peak power (${n.powerPeakW} W) is below continuous power (${n.powerContinuousW} W).`
+  }
+  if (n.sensitivityDb !== undefined && n.maxSplDb !== undefined) {
+    if (n.maxSplDb < n.sensitivityDb) {
+      problems.maxSplDb = `Max SPL (${n.maxSplDb} dB) is below the sensitivity (${n.sensitivityDb} dB), which cannot be right.`
+    } else if (n.powerContinuousW !== undefined) {
+      const at1m = n.sensitivityDb + 10 * Math.log10(n.powerContinuousW)
+      if (n.maxSplDb > at1m + 15) {
+        problems.maxSplDb = `Max SPL (${n.maxSplDb} dB) is more than 15 dB above sensitivity at full power (${at1m.toFixed(1)} dB). Check the spec sheet.`
+      }
+    }
   }
 
   let polar: PolarData | undefined
-  if (raw.polar !== undefined && raw.polar !== null) {
+  if (!isBlank(raw.polar)) {
     const polarProblems: string[] = []
     if (!isRecord(raw.polar)) polarProblems.push('polar must be an object with horizontal and vertical lists.')
     else {
@@ -125,34 +148,22 @@ export function validateSpeaker(raw: unknown): { speaker?: SpeakerModel; problem
     if (polarProblems.length) problems.polar = polarProblems.join(' ')
   }
 
-  if (numbers.sensitivityDb !== undefined && numbers.powerContinuousW !== undefined && numbers.maxSplDb !== undefined) {
-    const at1m = numbers.sensitivityDb + 10 * Math.log10(numbers.powerContinuousW)
-    if (numbers.maxSplDb < numbers.sensitivityDb) {
-      problems.maxSplDb = `Max SPL (${numbers.maxSplDb} dB) is below the sensitivity (${numbers.sensitivityDb} dB), which cannot be right.`
-    } else if (numbers.maxSplDb > at1m + 15) {
-      problems.maxSplDb = `Max SPL (${numbers.maxSplDb} dB) is more than 15 dB above sensitivity at full power (${at1m.toFixed(1)} dB). Check the spec sheet.`
-    }
-  }
-
   if (Object.keys(problems).length) return { problems }
   const idRaw = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${manufacturer} ${model}`
-  return {
-    problems,
-    speaker: {
-      id: slugify(idRaw),
-      manufacturer,
-      model,
-      description: typeof raw.description === 'string' ? raw.description : undefined,
-      sensitivityDb: numbers.sensitivityDb!,
-      powerContinuousW: numbers.powerContinuousW!,
-      maxSplDb: numbers.maxSplDb!,
-      impedanceOhms: numbers.impedanceOhms!,
-      coverageHorizontalDeg: numbers.coverageHorizontalDeg!,
-      coverageVerticalDeg: numbers.coverageVerticalDeg!,
-      ...(rearRejectionDb !== undefined ? { rearRejectionDb } : {}),
-      ...(polar ? { polar } : {}),
-    },
+  const speaker: SpeakerModel = {
+    id: slugify(idRaw),
+    manufacturer,
+    model,
+    coverageHorizontalDeg: n.coverageHorizontalDeg!,
+    coverageVerticalDeg: n.coverageVerticalDeg!,
   }
+  if (text('description')) speaker.description = text('description')
+  if (raw.powered === true) speaker.powered = true
+  for (const field of OPTIONAL_NUMBERS) if (n[field] !== undefined) speaker[field] = n[field]
+  if (polar) speaker.polar = polar
+  if (text('source')) speaker.source = text('source')
+  if (text('notes')) speaker.notes = text('notes')
+  return { problems, speaker }
 }
 
 /** Read a library: a JSON string, `{ speakers: [...] }`, or a bare list. */

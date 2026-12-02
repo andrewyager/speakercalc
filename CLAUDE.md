@@ -114,18 +114,35 @@ speaker profile creator builds and validates the speaker library.
 
 ## Speaker data
 
+- `data/speakers.real.json` holds real models from manufacturers' published
+  data. `data/speakers.example.json` holds the made-up teaching models.
+  Both ship built in; the default project uses real Martin Audio models.
 - A **speaker model** (library): `id`, `manufacturer`, `model`,
-  `description`, `sensitivityDb` (1 W/1 m), `powerContinuousW`, `maxSplDb`,
-  `impedanceOhms`, `coverageHorizontalDeg`, `coverageVerticalDeg`, optional
+  `description`, `powered`, `sensitivityDb` (1 W/1 m), `powerContinuousW`,
+  `powerPeakW`, `maxSplDb` (continuous), `maxSplPeakDb`, `impedanceOhms`,
+  `coverageHorizontalDeg`, `coverageVerticalDeg` (−6 dB), optional
   `rearRejectionDb`, optional `polar: { horizontal: [{angleDeg, db}],
-  vertical: [...] }` (dB relative to on-axis, 0 to 180°, symmetric).
+  vertical: [...] }` (dB relative to on-axis, 0 to 180°, symmetric),
+  `source`, `notes`.
+- Only the two coverage angles are required, plus at least one of
+  sensitivity, continuous max SPL or peak max SPL. `null` or a missing
+  figure means **not published**, never zero. Do not invent figures.
+- **Two ways to drive a speaker.** With a sensitivity, the placed speaker
+  sets watts and `SPL1m = sensitivity + 10·log10(P)`. Without one (L-Acoustics,
+  d&b, powered boxes), it sets its on-axis level at 1 m directly, starting
+  6 dB below its continuous max. Both become one 1 m level for the simulator.
+- **Continuous max** at 1 m: published `maxSplDb`; otherwise
+  `maxSplPeakDb − 6 dB` (crest factor); otherwise sensitivity + 10·log10
+  (rated power). Warn when the 1 m level is above it, or above the peak.
 - A **placed speaker** (room): `id`, `name`, `modelId`, `role` (main or
-  delay), `powerW`, `x`, `y`, `z`, `azimuthDeg`, `tiltDeg`, and for delays
-  `delayReference` (`self` or a listener id) and optional manual delay.
+  delay), `powerW`, `levelDb` (null = default), `x`, `y`, `z`,
+  `azimuthDeg`, `tiltDeg`, and for delays `delayReference` (`self` or a
+  listener id) and optional `manualDelayMs`.
 - Imports are validated in `src/speakers/`. Each bad field is reported by
   speaker and field name; bad speakers are skipped, good ones load. Limits:
-  sensitivity 70–130 dB, power 1–50 000 W, max SPL 80–160 dB, coverage
-  5–360°, impedance 1–100 Ω. A broken file never crashes the app.
+  sensitivity 70–130 dB, power 1–50 000 W (peak 200 000), max SPL 80–160 dB
+  (peak 170), coverage 5–360°, impedance 1–100 Ω. Peak below continuous is
+  an error. A broken file never crashes the app.
 
 ## How we work
 

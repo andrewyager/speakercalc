@@ -228,3 +228,4 @@ table.data tr.active td { background: #10202c; }
 .summary-line { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0 0 6px; }
 .summary-line strong { color: var(--text); }
 table.data td.below { color: var(--warn); }
+.hint.notes { font-style: italic; }

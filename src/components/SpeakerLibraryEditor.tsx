@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Copy, Download, Plus, RotateCcw, Save, Trash2, Upload, Wand2 } from 'lucide-react'
 import { directivityIndexDb, directivityQ, type PolarData, type PolarPoint } from '../acoustics/directivity'
+import { driveMode, maxContinuousSplDb } from '../acoustics/rating'
 import { splAtOneMetre } from '../acoustics/sound'
 import { BUILT_IN_LIBRARY } from '../model/library'
 import { downloadJson } from '../model/storage'
@@ -23,19 +24,26 @@ interface Draft {
   manufacturer: string
   model: string
   description: string
+  powered: boolean
+  source: string
+  notes: string
   numbers: Record<NumberKey, string>
   usePolar: boolean
   polar: PolarData
 }
 
 const NUMBER_FIELDS: NumberKey[] = [
-  'sensitivityDb', 'powerContinuousW', 'maxSplDb', 'impedanceOhms', 'coverageHorizontalDeg', 'coverageVerticalDeg', 'rearRejectionDb',
+  'sensitivityDb', 'impedanceOhms', 'powerContinuousW', 'powerPeakW', 'maxSplDb', 'maxSplPeakDb',
+  'coverageHorizontalDeg', 'coverageVerticalDeg', 'rearRejectionDb',
 ]
 
+const REQUIRED: NumberKey[] = ['coverageHorizontalDeg', 'coverageVerticalDeg']
+
 const HINTS: Partial<Record<NumberKey, string>> = {
-  sensitivityDb: '1 W / 1 m, from the spec sheet',
+  sensitivityDb: '1 W / 1 m. Leave blank if not published: you then set its level at 1 m instead of watts',
   powerContinuousW: 'Continuous (RMS / AES), not peak or program',
-  maxSplDb: 'Continuous or peak, as the sheet gives it',
+  maxSplDb: 'Continuous. Blank if only a peak is published',
+  maxSplPeakDb: 'Peak. Used less 6 dB if there is no continuous figure',
   coverageHorizontalDeg: 'Nominal −6 dB angle',
   coverageVerticalDeg: 'Nominal −6 dB angle',
   rearRejectionDb: 'Optional. Lowest level behind the box, default −25',
@@ -48,15 +56,25 @@ function draftFrom(m: SpeakerModel | null): Draft {
     manufacturer: m?.manufacturer ?? '',
     model: m?.model ?? '',
     description: m?.description ?? '',
-    numbers: {
-      sensitivityDb: n(m?.sensitivityDb ?? 95),
-      powerContinuousW: n(m?.powerContinuousW ?? 200),
-      maxSplDb: n(m?.maxSplDb ?? 120),
-      impedanceOhms: n(m?.impedanceOhms ?? 8),
-      coverageHorizontalDeg: n(m?.coverageHorizontalDeg ?? 90),
-      coverageVerticalDeg: n(m?.coverageVerticalDeg ?? 60),
-      rearRejectionDb: n(m?.rearRejectionDb),
-    },
+    powered: m?.powered ?? false,
+    source: m?.source ?? '',
+    notes: m?.notes ?? '',
+    numbers: m
+      ? {
+          sensitivityDb: n(m.sensitivityDb),
+          powerContinuousW: n(m.powerContinuousW),
+          powerPeakW: n(m.powerPeakW),
+          maxSplDb: n(m.maxSplDb),
+          maxSplPeakDb: n(m.maxSplPeakDb),
+          impedanceOhms: n(m.impedanceOhms),
+          coverageHorizontalDeg: n(m.coverageHorizontalDeg),
+          coverageVerticalDeg: n(m.coverageVerticalDeg),
+          rearRejectionDb: n(m.rearRejectionDb),
+        }
+      : {
+          sensitivityDb: '95', powerContinuousW: '200', powerPeakW: '', maxSplDb: '', maxSplPeakDb: '',
+          impedanceOhms: '8', coverageHorizontalDeg: '90', coverageVerticalDeg: '60', rearRejectionDb: '',
+        },
     usePolar: !!m?.polar,
     polar: m?.polar ?? { horizontal: [], vertical: [] },
   }
@@ -67,6 +85,9 @@ function rawFrom(d: Draft): Record<string, unknown> {
     manufacturer: d.manufacturer,
     model: d.model,
     description: d.description || undefined,
+    powered: d.powered,
+    source: d.source,
+    notes: d.notes,
     ...d.numbers,
     ...(d.usePolar ? { polar: d.polar } : {}),
   }
@@ -82,7 +103,16 @@ export function SpeakerLibraryEditor({ library, onChange, usage }: Props) {
   const preview: SpeakerModel | undefined = check.speaker
   const nums = Object.fromEntries(NUMBER_FIELDS.map((k) => [k, Number(draft.numbers[k])])) as Record<NumberKey, number>
   const q = directivityQ(nums.coverageHorizontalDeg || 90, nums.coverageVerticalDeg || 60)
-  const maxAt1m = splAtOneMetre(nums.sensitivityDb, nums.powerContinuousW)
+  const blank = (k: NumberKey) => draft.numbers[k].trim() === ''
+  const rating = {
+    sensitivityDb: blank('sensitivityDb') ? undefined : nums.sensitivityDb,
+    powerContinuousW: blank('powerContinuousW') ? undefined : nums.powerContinuousW,
+    maxSplDb: blank('maxSplDb') ? undefined : nums.maxSplDb,
+    maxSplPeakDb: blank('maxSplPeakDb') ? undefined : nums.maxSplPeakDb,
+  }
+  const maxAt1m = rating.sensitivityDb !== undefined && rating.powerContinuousW !== undefined
+    ? splAtOneMetre(rating.sensitivityDb, rating.powerContinuousW) : NaN
+  const maxCont = maxContinuousSplDb(rating)
 
   function save() {
     if (!check.speaker) return
@@ -146,7 +176,12 @@ export function SpeakerLibraryEditor({ library, onChange, usage }: Props) {
             <li key={m.id}>
               <button type="button" className={draft.editingId === m.id ? 'active' : ''} onClick={() => { setDraft(draftFrom(m)); setMessage(null) }}>
                 <strong>{m.manufacturer} {m.model}</strong>
-                <span>{m.sensitivityDb} dB · {m.powerContinuousW} W · {m.coverageHorizontalDeg}×{m.coverageVerticalDeg}°{m.polar ? ' · polar' : ''}</span>
+                <span>
+                  {m.sensitivityDb !== undefined ? `${m.sensitivityDb} dB/1 W` : 'no sensitivity'}
+                  {m.powerContinuousW !== undefined ? ` · ${m.powerContinuousW} W` : ''}
+                  {` · ${m.coverageHorizontalDeg}×${m.coverageVerticalDeg}°`}
+                  {m.powered ? ' · powered' : ''}{m.polar ? ' · polar' : ''}
+                </span>
                 {usage[m.id] ? <span className="badge">{usage[m.id]} placed</span> : null}
               </button>
             </li>
@@ -184,11 +219,16 @@ export function SpeakerLibraryEditor({ library, onChange, usage }: Props) {
         {check.problems.model && <p className="error">{check.problems.model}</p>}
         <label className="field"><span>Description</span>
           <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
+        <label className="check">
+          <input type="checkbox" checked={draft.powered} onChange={(e) => setDraft({ ...draft, powered: e.target.checked })} />
+          Powered (amplifier built in)
+        </label>
+        <p className="hint">Only the coverage angles are required. Leave a figure blank if the manufacturer does not publish it; blank means unknown, not zero.</p>
 
         <div className="row2">
           {NUMBER_FIELDS.map((k) => (
             <div key={k}>
-              <label className="field"><span>{LIMITS[k].label}</span>
+              <label className="field"><span>{LIMITS[k].label}{REQUIRED.includes(k) ? ' *' : ''}</span>
                 <span className="input-unit">
                   <input type="number" value={draft.numbers[k]} onChange={(e) => setNumber(k, e.target.value)}
                     aria-invalid={!!check.problems[k]} min={LIMITS[k].min} max={LIMITS[k].max} />
@@ -202,11 +242,24 @@ export function SpeakerLibraryEditor({ library, onChange, usage }: Props) {
 
         <div className="derived">
           <span>Q {q.toFixed(1)} (DI {directivityIndexDb(q).toFixed(1)} dB)</span>
-          <span>At rated power: {Number.isFinite(maxAt1m) ? `${maxAt1m.toFixed(1)} dB` : '—'} at 1 m</span>
-          {Number.isFinite(maxAt1m) && nums.maxSplDb > 0 && (
-            <span>{maxAt1m > nums.maxSplDb ? 'above' : 'below'} max SPL by {Math.abs(maxAt1m - nums.maxSplDb).toFixed(1)} dB</span>
+          <span>Driven by: {driveMode(rating) === 'power' ? 'watts (has a sensitivity)' : 'level at 1 m (no sensitivity)'}</span>
+          <span>Continuous max used: {maxCont !== undefined ? `${maxCont.toFixed(1)} dB` : '—'}{rating.maxSplDb === undefined && rating.maxSplPeakDb !== undefined ? ' (peak − 6)' : ''}</span>
+          {Number.isFinite(maxAt1m) && <span>Sensitivity at rated power: {maxAt1m.toFixed(1)} dB at 1 m</span>}
+          {Number.isFinite(maxAt1m) && rating.maxSplDb !== undefined && (
+            <span>Published max is {Math.abs(rating.maxSplDb - maxAt1m).toFixed(1)} dB {rating.maxSplDb >= maxAt1m ? 'above' : 'below'} that</span>
           )}
         </div>
+
+        <div className="row2">
+          <label className="field"><span>Source (link to spec sheet)</span>
+            <input value={draft.source} onChange={(e) => setDraft({ ...draft, source: e.target.value })} placeholder="https://" /></label>
+          <label className="field"><span>Notes</span>
+            <input value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></label>
+        </div>
+        {/^https?:\/\//.test(draft.source) && (
+          <p className="hint">Source: <a href={draft.source} target="_blank" rel="noreferrer">{draft.source}</a></p>
+        )}
+        {draft.notes && <p className="hint notes">{draft.notes}</p>}
 
         <fieldset className="polar-edit">
           <legend>Off-axis response</legend>

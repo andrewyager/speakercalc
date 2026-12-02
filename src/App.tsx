@@ -3,7 +3,7 @@ import { Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer,
 import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
-import { BUILT_IN_LIBRARY } from './model/library'
+import { BUILT_IN_LIBRARY, withBuiltIns } from './model/library'
 import { defaultProject, newId, readProject, speakerStatuses, toSimSpeakers } from './model/project'
 import { downloadJson, load, save } from './model/storage'
 import type { Listener, PlacedSpeaker, Project, SpeakerModel } from './model/types'
@@ -45,7 +45,7 @@ function initialLibrary(): SpeakerModel[] {
   const saved = load<unknown>(LIBRARY_KEY)
   if (saved) {
     const parsed = parseLibrary(saved)
-    if (!parsed.fatal && parsed.speakers.length) return parsed.speakers
+    if (!parsed.fatal && parsed.speakers.length) return withBuiltIns(parsed.speakers)
   }
   return BUILT_IN_LIBRARY
 }
@@ -162,13 +162,14 @@ export default function App() {
   function addSpeaker(role: 'main' | 'delay') {
     const { widthM: W, lengthM: L, heightM: H } = project.room
     const count = project.speakers.filter((s) => s.role === role).length + 1
-    const modelId = library.find((m) => m.id === (role === 'main' ? 'example-15-two-way' : 'example-12-two-way'))?.id ?? library[0]?.id ?? ''
+    const modelId = library.find((m) => m.id === (role === 'main' ? 'martin-audio-x12' : 'martin-audio-cdd12'))?.id ?? library[0]?.id ?? ''
     const s: PlacedSpeaker = {
       id: newId(role),
       name: role === 'main' ? `Main ${count}` : `Delay ${count}`,
       modelId,
       role,
-      powerW: role === 'main' ? 400 : 150,
+      powerW: role === 'main' ? 250 : 120,
+      levelDb: null,
       x: W / 2,
       y: role === 'main' ? 1 : Math.round(L * 0.55),
       z: Math.min(H, role === 'main' ? 5 : 4),

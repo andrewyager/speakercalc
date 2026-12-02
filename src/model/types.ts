@@ -3,23 +3,35 @@ import type { PolarData } from '../acoustics/directivity'
 import type { Room } from '../acoustics/room'
 import type { SimSettings, SpeakerRole } from '../acoustics/simulate'
 
-/** A speaker model in the library: what the spec sheet says. */
+/**
+ * A speaker model in the library: what the spec sheet says. Optional numbers
+ * are ones a manufacturer may not publish; missing means unknown, not zero.
+ */
 export interface SpeakerModel {
   id: string
   manufacturer: string
   model: string
   description?: string
-  /** dB SPL at 1 W / 1 m. */
-  sensitivityDb: number
-  powerContinuousW: number
-  maxSplDb: number
-  impedanceOhms: number
+  /** Amplifier built in. */
+  powered?: boolean
+  /** dB SPL at 1 W / 1 m. Without it the speaker is driven by its 1 m level. */
+  sensitivityDb?: number
+  powerContinuousW?: number
+  powerPeakW?: number
+  /** Continuous max SPL at 1 m. */
+  maxSplDb?: number
+  /** Peak max SPL at 1 m. */
+  maxSplPeakDb?: number
+  impedanceOhms?: number
   coverageHorizontalDeg: number
   coverageVerticalDeg: number
   /** Lowest level relative to on axis, dB (negative). Default −25. */
   rearRejectionDb?: number
   /** Measured off-axis response, dB relative to on axis. */
   polar?: PolarData
+  /** Where the figures came from. */
+  source?: string
+  notes?: string
 }
 
 /** A speaker placed in the room. */
@@ -28,7 +40,10 @@ export interface PlacedSpeaker {
   name: string
   modelId: string
   role: SpeakerRole
+  /** Amplifier power, for models with a sensitivity. */
   powerW: number
+  /** On-axis level at 1 m, for models without a sensitivity. null = default. */
+  levelDb: number | null
   x: number
   y: number
   z: number

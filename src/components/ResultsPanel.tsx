@@ -1,6 +1,7 @@
 import { distance3 } from '../acoustics/geometry'
 import { eyringRt60, meanAbsorption, roomVolume, sabineRt60 } from '../acoustics/room'
 import type { PointResult } from '../acoustics/simulate'
+import { requiredOneMetreDb } from '../acoustics/rating'
 import { powerForTargetSpl, speedOfSound } from '../acoustics/sound'
 import type { SpeakerStatus } from '../model/project'
 import type { Project } from '../model/types'
@@ -110,18 +111,33 @@ export function ResultsPanel({ project, statuses, result, pointLabel }: Props) {
         </dl>
         {result && (
           <>
-            <h3>Power to reach {settings.targetSplDb} dB here (+{settings.headroomDb} dB headroom), direct sound only</h3>
+            <h3>To reach {settings.targetSplDb} dB here (+{settings.headroomDb} dB headroom), each speaker alone, direct sound only</h3>
             <table className="data">
               <tbody>
                 {project.speakers.map((s) => {
-                  const m = statuses[s.id]?.model
+                  const st = statuses[s.id]
+                  const m = st?.model
                   if (!m) return null
-                  const p = powerForTargetSpl(settings.targetSplDb, m.sensitivityDb, distance3({ x: s.x, y: s.y, z: s.z }, result.point), settings.headroomDb)
+                  const d = distance3({ x: s.x, y: s.y, z: s.z }, result.point)
+                  if (st.drive === 'power') {
+                    const p = powerForTargetSpl(settings.targetSplDb, m.sensitivityDb!, d, settings.headroomDb)
+                    const over = m.powerContinuousW !== undefined && p > m.powerContinuousW
+                    return (
+                      <tr key={s.id} className={over ? 'over' : ''}>
+                        <td>{s.name}</td>
+                        <td>{fmtW(p)}</td>
+                        <td>{m.powerContinuousW === undefined ? 'no rating published' : over ? `over ${m.powerContinuousW} W rating` : 'within rating'}</td>
+                      </tr>
+                    )
+                  }
+                  const need = requiredOneMetreDb(settings.targetSplDb, d, settings.headroomDb)
+                  const max = st.maxContinuousDb
+                  const over = max !== undefined && need > max
                   return (
-                    <tr key={s.id} className={p > m.powerContinuousW ? 'over' : ''}>
+                    <tr key={s.id} className={over ? 'over' : ''}>
                       <td>{s.name}</td>
-                      <td>{fmtW(p)}</td>
-                      <td>{p > m.powerContinuousW ? `over ${m.powerContinuousW} W rating` : 'within rating'}</td>
+                      <td>{fmtDb(need)} at 1 m</td>
+                      <td>{max === undefined ? 'no max published' : over ? `over ${max.toFixed(1)} dB max` : 'within max'}</td>
                     </tr>
                   )
                 })}

@@ -66,7 +66,13 @@ export function SelectionPanel({ project, library, statuses, selection, onSpeake
       <div className="row2">
         <SelectField label="Role" value={s.role} options={[{ value: 'main', label: 'Main' }, { value: 'delay', label: 'Delay' }]}
           onChange={(role) => set({ role })} />
-        <NumberField label="Power" unit="W" value={s.powerW} min={0} max={50000} step={10} onChange={(powerW) => set({ powerW })} />
+        {st?.drive === 'level' ? (
+          <NumberField label="Level at 1 m" unit="dB" value={Math.round(st.splOneMetreDb * 10) / 10} min={40} max={170} step={1}
+            onChange={(levelDb) => set({ levelDb })}
+            title="This model publishes no sensitivity, so set the on-axis level it makes at 1 m" />
+        ) : (
+          <NumberField label="Power" unit="W" value={s.powerW} min={0} max={50000} step={10} onChange={(powerW) => set({ powerW })} />
+        )}
       </div>
       <div className="row3">
         <NumberField label="x" unit="m" value={s.x} min={0} max={W} onChange={(x) => set({ x })} />
@@ -103,7 +109,15 @@ export function SelectionPanel({ project, library, statuses, selection, onSpeake
           </label>
         )}
       </div>
-      {st?.model && <p className="hint">{fmtDb(st.splOneMetreDb)} at 1 m on axis (max SPL {st.model.maxSplDb} dB).</p>}
+      {st?.model && (
+        <p className="hint">
+          {fmtDb(st.splOneMetreDb)} at 1 m on axis
+          {st.maxContinuousDb !== undefined ? `, continuous max ${st.maxContinuousDb.toFixed(1)} dB` : ', no max published'}
+          {st.model.maxSplDb === undefined && st.model.maxSplPeakDb !== undefined ? ' (peak − 6 dB)' : ''}.
+          {st.drive === 'level' && ' No sensitivity is published, so this speaker is set by its 1 m level.'}
+          {st.model.powered && ' Powered speaker.'}
+        </p>
+      )}
 
       {s.role === 'delay' && (
         <div className="delay-box">

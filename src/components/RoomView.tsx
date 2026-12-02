@@ -250,7 +250,7 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
                 {s.name}
               </text>
               <text x={cx + size * 1.5} y={cy + label} fontSize={label * 0.8} className="tag sub" pointerEvents="none">
-                {st?.model?.model ?? '?'} · {s.powerW} W{s.role === 'delay' ? ` · ${st?.delayMs.toFixed(1)} ms` : ''}
+                {st?.model?.model ?? '?'} · {st?.drive === 'level' ? `${st.splOneMetreDb.toFixed(0)} dB@1m` : `${s.powerW} W`}{s.role === 'delay' ? ` · ${st?.delayMs.toFixed(1)} ms` : ''}
               </text>
             </g>
           )

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import example from '../../data/speakers.example.json'
 import polarExample from '../../data/speakers.polar-example.json'
+import real from '../../data/speakers.real.json'
 import { parseLibrary, polarFromCoverage, slugify, validateSpeaker } from './validate'
 
 const good = {
@@ -26,9 +27,26 @@ describe('speaker validation', () => {
     expect(r.problems.sensitivityDb).toMatch(/outside 70 to 130 dB/)
   })
 
-  it('reports a missing field by name', () => {
-    const { powerContinuousW: _, ...rest } = good
-    expect(validateSpeaker(rest).problems.powerContinuousW).toMatch(/missing/)
+  it('reports a missing coverage angle by name', () => {
+    const { coverageVerticalDeg: _, ...rest } = good
+    expect(validateSpeaker(rest).problems.coverageVerticalDeg).toMatch(/missing/)
+  })
+
+  it('accepts null as "not published" for optional figures', () => {
+    const r = validateSpeaker({ ...good, sensitivityDb: null, powerContinuousW: null, maxSplDb: null, maxSplPeakDb: 136, impedanceOhms: null })
+    expect(r.problems).toEqual({})
+    expect(r.speaker?.sensitivityDb).toBeUndefined()
+    expect(r.speaker?.maxSplPeakDb).toBe(136)
+  })
+
+  it('needs either a sensitivity or a max SPL', () => {
+    const r = validateSpeaker({ ...good, sensitivityDb: null, maxSplDb: null })
+    expect(r.problems.sensitivityDb).toMatch(/sensitivity or a max SPL/)
+  })
+
+  it('flags a peak below the continuous figure', () => {
+    expect(validateSpeaker({ ...good, maxSplPeakDb: 110 }).problems.maxSplPeakDb).toMatch(/below the continuous/)
+    expect(validateSpeaker({ ...good, powerPeakW: 100 }).problems.powerPeakW).toMatch(/below continuous/)
   })
 
   it('accepts numbers written as text', () => {
@@ -77,5 +95,23 @@ describe('polar example file', () => {
     const r = parseLibrary(polarExample)
     expect(r.problems).toEqual([])
     expect(r.speakers[0].polar?.horizontal).toHaveLength(8)
+  })
+})
+
+describe('real manufacturer data', () => {
+  it('loads all of data/speakers.real.json with no problems', () => {
+    const r = parseLibrary(real)
+    expect(r.fatal).toBeUndefined()
+    expect(r.problems).toEqual([])
+    expect(r.speakers).toHaveLength(real.speakers.length)
+  })
+
+  it('keeps nulls as unknown and keeps source and notes', () => {
+    const x12 = parseLibrary(real).speakers.find((s) => s.id === 'l-acoustics-x12')!
+    expect(x12.sensitivityDb).toBeUndefined()
+    expect(x12.maxSplPeakDb).toBe(136)
+    expect(x12.source).toMatch(/^https:/)
+    const cb10 = parseLibrary(real).speakers.find((s) => s.id === 'qsc-cb10')!
+    expect(cb10.powered).toBe(true)
   })
 })

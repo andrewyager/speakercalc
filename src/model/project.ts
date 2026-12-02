@@ -3,7 +3,7 @@ import { alignDelay, type DelayResult } from '../acoustics/delays'
 import { findMaterial } from '../acoustics/materials'
 import { SURFACE_IDS, type Room, type Surface, type SurfaceId } from '../acoustics/room'
 import { DEFAULT_SIM_SETTINGS, type SimSpeaker } from '../acoustics/simulate'
-import { splAtOneMetre } from '../acoustics/sound'
+import { driveMode, maxContinuousSplDb, onAxisLevelDb } from '../acoustics/rating'
 import type { Listener, PlacedSpeaker, Project, ProjectSettings, SpeakerModel } from './types'
 
 export function surfaceFromMaterial(id: string): Surface {
@@ -46,9 +46,9 @@ export function defaultProject(): Project {
     name: 'New event',
     room: defaultRoom(),
     speakers: [
-      { id: 'main-l', name: 'Main L', modelId: 'example-15-two-way', role: 'main', powerW: 400, x: 4, y: 1, z: 5, azimuthDeg: 10, tiltDeg: 8, delayReference: 'self', manualDelayMs: null },
-      { id: 'main-r', name: 'Main R', modelId: 'example-15-two-way', role: 'main', powerW: 400, x: 20, y: 1, z: 5, azimuthDeg: -10, tiltDeg: 8, delayReference: 'self', manualDelayMs: null },
-      { id: 'delay-1', name: 'Delay 1', modelId: 'example-12-two-way', role: 'delay', powerW: 150, x: 12, y: 22, z: 4.5, azimuthDeg: 0, tiltDeg: 12, delayReference: 'self', manualDelayMs: null },
+      { id: 'main-l', name: 'Main L', modelId: 'martin-audio-x12', role: 'main', powerW: 250, levelDb: null, x: 4, y: 1, z: 5, azimuthDeg: 10, tiltDeg: 8, delayReference: 'self', manualDelayMs: null },
+      { id: 'main-r', name: 'Main R', modelId: 'martin-audio-x12', role: 'main', powerW: 250, levelDb: null, x: 20, y: 1, z: 5, azimuthDeg: -10, tiltDeg: 8, delayReference: 'self', manualDelayMs: null },
+      { id: 'delay-1', name: 'Delay 1', modelId: 'martin-audio-cdd12', role: 'delay', powerW: 120, levelDb: null, x: 12, y: 22, z: 4.5, azimuthDeg: 0, tiltDeg: 12, delayReference: 'self', manualDelayMs: null },
     ],
     listeners: [{ id: 'listener-1', name: 'Back of room', x: 12, y: 34, z: 1.6 }],
     settings: { ...DEFAULT_SETTINGS },
@@ -60,7 +60,12 @@ export interface SpeakerStatus {
   delay?: DelayResult
   /** Delay actually used: manual if set, otherwise calculated, 0 for mains. */
   delayMs: number
+  /** 'power' (set watts) or 'level' (set the 1 m level), from the model. */
+  drive: 'power' | 'level'
+  /** On-axis level at 1 m as driven. */
   splOneMetreDb: number
+  /** Continuous max at 1 m, if it can be worked out. */
+  maxContinuousDb?: number
   warnings: string[]
 }
 
@@ -73,14 +78,19 @@ export function speakerStatuses(project: Project, library: readonly SpeakerModel
   for (const s of project.speakers) {
     const model = library.find((m) => m.id === s.modelId)
     const warnings: string[] = []
-    const splOneMetreDb = model ? splAtOneMetre(model.sensitivityDb, s.powerW) : -Infinity
+    const drive = model ? driveMode(model) : 'power'
+    const splOneMetreDb = model ? onAxisLevelDb(model, s.powerW, s.levelDb) : -Infinity
+    const maxContinuousDb = model ? maxContinuousSplDb(model) : undefined
     if (!model) warnings.push(`Model "${s.modelId}" is not in the speaker library.`)
     else {
-      if (s.powerW > model.powerContinuousW) {
+      if (drive === 'power' && model.powerContinuousW !== undefined && s.powerW > model.powerContinuousW) {
         warnings.push(`${s.powerW} W is more than the ${model.powerContinuousW} W continuous rating.`)
       }
-      if (splOneMetreDb > model.maxSplDb) {
-        warnings.push(`Predicted ${splOneMetreDb.toFixed(1)} dB at 1 m is above the ${model.maxSplDb} dB max SPL.`)
+      if (maxContinuousDb !== undefined && splOneMetreDb > maxContinuousDb + 0.05) {
+        warnings.push(`${splOneMetreDb.toFixed(1)} dB at 1 m is above the ${maxContinuousDb.toFixed(1)} dB continuous maximum${model.maxSplDb === undefined && model.maxSplPeakDb !== undefined ? ' (peak less 6 dB crest factor)' : ''}.`)
+      }
+      if (model.maxSplPeakDb !== undefined && splOneMetreDb > model.maxSplPeakDb) {
+        warnings.push(`${splOneMetreDb.toFixed(1)} dB at 1 m is above even the ${model.maxSplPeakDb} dB peak rating.`)
       }
     }
     let delay: DelayResult | undefined
@@ -95,7 +105,7 @@ export function speakerStatuses(project: Project, library: readonly SpeakerModel
       if (s.delayReference !== 'self' && !listener) warnings.push('Its reference listener was removed; aligned at the speaker instead.')
       delayMs = s.manualDelayMs ?? delay?.delayMs ?? 0
     }
-    out[s.id] = { model, delay, delayMs, splOneMetreDb, warnings }
+    out[s.id] = { model, delay, delayMs, drive, splOneMetreDb, maxContinuousDb, warnings }
   }
   return out
 }
@@ -112,8 +122,10 @@ export function toSimSpeakers(project: Project, statuses: Record<string, Speaker
       position: { x: s.x, y: s.y, z: s.z },
       azimuthDeg: s.azimuthDeg,
       tiltDeg: s.tiltDeg,
-      sensitivityDb: st.model.sensitivityDb,
-      powerW: s.powerW,
+      // Both drive modes come down to an on-axis 1 m level, given to the
+      // simulator as a 1 W sensitivity.
+      sensitivityDb: st.splOneMetreDb,
+      powerW: 1,
       directivity: st.model,
       delayMs: st.delayMs,
     })
@@ -121,7 +133,7 @@ export function toSimSpeakers(project: Project, statuses: Record<string, Speaker
   return out
 }
 
-const SPEAKER_FALLBACK: Partial<PlacedSpeaker> = { delayReference: 'self', manualDelayMs: null, azimuthDeg: 0, tiltDeg: 0 }
+const SPEAKER_FALLBACK: Partial<PlacedSpeaker> = { delayReference: 'self', manualDelayMs: null, azimuthDeg: 0, tiltDeg: 0, levelDb: null }
 
 /** Read a saved project, filling anything missing from the defaults. Throws a readable error if hopeless. */
 export function readProject(input: unknown): Project {
