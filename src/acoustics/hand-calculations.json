@@ -128,6 +128,30 @@
       },
       "expected": { "diffuseDb": 110.7 },
       "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "haas-allowance-speech",
+      "what": "How much louder a lag 5 ms after the lead may be, 30 ms speech window, 10 dB plateau. The allowance rises in a straight line from 0 dB at 0 ms to 10 dB at a third of the window (10 ms).",
+      "inputs": { "lagMs": 5, "windowMs": 30, "maxDb": 10 },
+      "expected": { "allowanceDb": 5.0 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "haas-allowance-transient",
+      "what": "As above for sharp sounds: 10 ms window, so the plateau starts at 3.3 ms; a lag of 2 ms",
+      "inputs": { "lagMs": 2, "windowMs": 10, "maxDb": 10 },
+      "expected": { "allowanceDb": 6.0 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "auto-offset",
+      "what": "Automatic delay. Main at (10, 0, 5), delay speaker at (10, 20, 5) aligned at itself, checked at (10, 30, 1.6) where the delay speaker is 7 dB louder than the main. 20 °C, 10 ms window, 10 dB plateau, 3 dB margin, 2 ms minimum offset. Needed allowance 7 + 3 = 10 dB, so the gap at the check point must be 10/10 × 10/3 = 3.3 ms. Path difference 20 m = 58.2 ms. At the check point the alignment alone leaves 58.2 + (10.56 − 30.19)/343.4 × 1000 = 1.1 ms, so the offset is 3.3 − 1.1 = 2.3 ms.",
+      "inputs": {
+        "main": { "x": 10, "y": 0, "z": 5 }, "delaySpeaker": { "x": 10, "y": 20, "z": 5 }, "checkPoint": { "x": 10, "y": 30, "z": 1.6 },
+        "mainsLevelDb": 90, "delayLevelDb": 97, "temperatureC": 20, "windowMs": 10, "maxDb": 10, "marginDb": 3, "minOffsetMs": 2
+      },
+      "expected": { "residualMs": 1.1, "neededGapMs": 3.3, "offsetMs": 2.3, "delayMs": 60.5 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     }
   ]
 }

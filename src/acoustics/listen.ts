@@ -2,23 +2,28 @@
  * The precedence effect, for the "Hear it" demo. Times in ms, levels in dB.
  * Zones follow CLAUDE.md "Precedence and echo".
  */
+import { pairVerdict, SUMMING_WINDOW_MS } from './precedence'
 import type { PointResult } from './simulate'
+
+export { SUMMING_WINDOW_MS }
 
 export type PrecedenceZone = 'delay-first' | 'summing' | 'stage' | 'too-loud' | 'echo'
 
-/** Below this lag the two arrivals fuse into one image between them (summing localisation). */
-export const SUMMING_WINDOW_MS = 1
-
 /**
  * Where a listener hears the sound when the delay speaker arrives `lagMs`
- * after the main (negative = before) and `levelDiffDb` louder (negative = quieter).
+ * after the main (negative = before) and `levelDiffDb` louder (negative =
+ * quieter). "Too loud" uses the Haas allowance at that lag (precedence.ts).
  */
 export function precedenceZone(lagMs: number, levelDiffDb: number, windowMs: number, significanceDb = 10): PrecedenceZone {
-  if (lagMs > windowMs && levelDiffDb > -significanceDb) return 'echo'
-  if (Math.abs(lagMs) <= SUMMING_WINDOW_MS) return 'summing'
-  if (lagMs < 0) return 'delay-first'
-  if (levelDiffDb > significanceDb) return 'too-loud'
-  return 'stage'
+  const v = pairVerdict(lagMs, levelDiffDb, windowMs, significanceDb)
+  switch (v) {
+    case 'ignored': return lagMs < -SUMMING_WINDOW_MS ? 'delay-first' : 'stage'
+    case 'echo': return 'echo'
+    case 'summing': return 'summing'
+    case 'lag-first': return 'delay-first'
+    case 'too-loud': return 'too-loud'
+    case 'fused': return 'stage'
+  }
 }
 
 export const ZONE_TEXT: Record<PrecedenceZone, { title: string; detail: string }> = {
@@ -36,7 +41,7 @@ export const ZONE_TEXT: Record<PrecedenceZone, { title: string; detail: string }
   },
   'too-loud': {
     title: 'Image pulled by level',
-    detail: 'The main arrives first, but the delay speaker is so much louder that it wins anyway.',
+    detail: 'The main arrives first, but the delay speaker is louder than the precedence effect allows at this gap, so it wins. Turn it down, or give it a little more delay (up to a third of the echo window).',
   },
   echo: {
     title: 'Echo',

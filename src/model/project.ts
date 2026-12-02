@@ -1,5 +1,9 @@
 /** Project defaults and the step from what the user placed to what the simulator needs. */
-import { alignDelay, type DelayResult } from '../acoustics/delays'
+import { alignDelay, autoDelay, delayCheckPoint, type AutoDelayWorking, type DelayResult } from '../acoustics/delays'
+import { aimVector } from '../acoustics/directivity'
+import type { Point3 } from '../acoustics/geometry'
+import { echoWindowMs } from '../acoustics/precedence'
+import { directWorking } from '../acoustics/working'
 import { findMaterial } from '../acoustics/materials'
 import { SURFACE_IDS, type Room, type Surface, type SurfaceId } from '../acoustics/room'
 import { DEFAULT_SIM_SETTINGS, type SimSpeaker } from '../acoustics/simulate'
@@ -13,7 +17,10 @@ export function surfaceFromMaterial(id: string): Surface {
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
   ...DEFAULT_SIM_SETTINGS,
+  offsetMode: 'auto',
   offsetMs: 15,
+  minOffsetMs: 2,
+  haasMarginDb: 3,
   headroomDb: 10,
   targetSplDb: 95,
   gridResolutionM: 0.5,
@@ -58,6 +65,8 @@ export function defaultProject(): Project {
 export interface SpeakerStatus {
   model?: SpeakerModel
   delay?: DelayResult
+  /** The working behind an automatic offset (offset mode "auto"). */
+  auto?: AutoDelayWorking
   /** Delay actually used: manual if set, otherwise calculated, 0 for mains. */
   delayMs: number
   /** 'power' (set watts) or 'level' (set the 1 m level), from the model. */
@@ -93,44 +102,77 @@ export function speakerStatuses(project: Project, library: readonly SpeakerModel
         warnings.push(`${splOneMetreDb.toFixed(1)} dB at 1 m is above even the ${model.maxSplPeakDb} dB peak rating.`)
       }
     }
-    let delay: DelayResult | undefined
-    let delayMs = 0
-    if (s.role === 'delay') {
-      const listener = project.listeners.find((l) => l.id === s.delayReference)
-      const self = { x: s.x, y: s.y, z: s.z }
-      const reference = listener ? { x: listener.x, y: listener.y, z: listener.z } : self
-      delay = alignDelay(mains, self, reference, project.settings.temperatureC, project.settings.offsetMs)
-      if (!delay) warnings.push('No main speaker to align to.')
-      else if (delay.clamped) warnings.push('This speaker is further from the reference than the main, so the delay is clamped to 0 ms.')
-      if (s.delayReference !== 'self' && !listener) warnings.push('Its reference listener was removed; aligned at the speaker instead.')
-      delayMs = s.manualDelayMs ?? delay?.delayMs ?? 0
+    out[s.id] = { model, delayMs: 0, drive, splOneMetreDb, maxContinuousDb, warnings }
+  }
+
+  // Delays come second: the automatic offset needs every speaker's level.
+  const settings = project.settings
+  const levelAt = (id: string, point: Point3): number => {
+    const sim = simSpeakerFor(project.speakers.find((p) => p.id === id)!, out[id])
+    return sim ? directWorking(sim, point, settings).levelDb : -Infinity
+  }
+  for (const s of project.speakers) {
+    if (s.role !== 'delay') continue
+    const st = out[s.id]
+    const listener = project.listeners.find((l) => l.id === s.delayReference)
+    const self = { x: s.x, y: s.y, z: s.z }
+    const reference = listener ? { x: listener.x, y: listener.y, z: listener.z } : self
+    if (s.delayReference !== 'self' && !listener) st.warnings.push('Its reference listener was removed; aligned at the speaker instead.')
+    if (settings.offsetMode === 'auto') {
+      const checkPoint = listener
+        ? reference
+        : delayCheckPoint(self, aimVector(s), project.room.widthM, project.room.lengthM, settings.listeningHeightM)
+      const auto = autoDelay({
+        mains,
+        delaySpeaker: self,
+        reference,
+        checkPoint,
+        mainsLevelDb: Math.max(...mains.map((m) => levelAt(m.id, checkPoint))),
+        delayLevelDb: levelAt(s.id, checkPoint),
+        temperatureC: settings.temperatureC,
+        windowMs: echoWindowMs(settings),
+        maxDb: settings.significanceDb,
+        marginDb: settings.haasMarginDb,
+        minOffsetMs: settings.minOffsetMs,
+      })
+      if (auto) {
+        st.auto = auto
+        st.delay = { ...auto.alignment, offsetMs: auto.offsetMs, delayMs: auto.delayMs, clamped: auto.alignment.pathDifferenceMs + auto.offsetMs < 0 }
+        if (auto.tooLoudByDb > 0) {
+          st.warnings.push(`At its check point it is ${auto.levelDiffDb.toFixed(1)} dB louder than the mains; precedence holds at most ${settings.significanceDb} dB. Turn it down about ${auto.tooLoudByDb.toFixed(1)} dB or the sound will seem to come from it.`)
+        }
+      }
+    } else {
+      st.delay = alignDelay(mains, self, reference, settings.temperatureC, settings.offsetMs)
     }
-    out[s.id] = { model, delay, delayMs, drive, splOneMetreDb, maxContinuousDb, warnings }
+    if (!st.delay) st.warnings.push('No main speaker to align to.')
+    else if (st.delay.clamped) st.warnings.push('This speaker is further from the reference than the main, so the delay is clamped to 0 ms.')
+    st.delayMs = s.manualDelayMs ?? st.delay?.delayMs ?? 0
   }
   return out
 }
 
+/** One placed speaker in the form the simulator takes, or undefined without a model. */
+function simSpeakerFor(s: PlacedSpeaker, st: SpeakerStatus | undefined): SimSpeaker | undefined {
+  if (!st?.model) return undefined
+  return {
+    id: s.id,
+    role: s.role,
+    position: { x: s.x, y: s.y, z: s.z },
+    azimuthDeg: s.azimuthDeg,
+    tiltDeg: s.tiltDeg,
+    // Both drive modes come down to an on-axis 1 m level, given to the
+    // simulator as a 1 W sensitivity.
+    sensitivityDb: st.splOneMetreDb,
+    powerW: 1,
+    directivity: st.model,
+    delayMs: st.delayMs,
+  }
+}
+
 /** The speakers in the form the simulator takes. Speakers without a model are left out. */
 export function toSimSpeakers(project: Project, statuses: Record<string, SpeakerStatus>): SimSpeaker[] {
-  const out: SimSpeaker[] = []
-  for (const s of project.speakers) {
-    const st = statuses[s.id]
-    if (!st?.model) continue
-    out.push({
-      id: s.id,
-      role: s.role,
-      position: { x: s.x, y: s.y, z: s.z },
-      azimuthDeg: s.azimuthDeg,
-      tiltDeg: s.tiltDeg,
-      // Both drive modes come down to an on-axis 1 m level, given to the
-      // simulator as a 1 W sensitivity.
-      sensitivityDb: st.splOneMetreDb,
-      powerW: 1,
-      directivity: st.model,
-      delayMs: st.delayMs,
-    })
-  }
-  return out
+  return project.speakers.flatMap((s) => simSpeakerFor(s, statuses[s.id]) ?? [])
 }
 
 const SPEAKER_FALLBACK: Partial<PlacedSpeaker> = { delayReference: 'self', manualDelayMs: null, azimuthDeg: 0, tiltDeg: 0, levelDb: null }

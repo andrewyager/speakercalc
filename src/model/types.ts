@@ -65,8 +65,17 @@ export interface Listener {
 }
 
 export interface ProjectSettings extends SimSettings {
-  /** Precedence offset added to every delay speaker. */
+  /**
+   * 'auto': each delay speaker's offset is chosen from its level against the
+   * mains at its check point (delays.ts autoDelay). 'fixed': offsetMs for all.
+   */
+  offsetMode: 'auto' | 'fixed'
+  /** Precedence offset added to every delay speaker in fixed mode. */
   offsetMs: number
+  /** Smallest offset auto mode uses, ms. */
+  minOffsetMs: number
+  /** Level allowance auto mode keeps in hand, dB. */
+  haasMarginDb: number
   /** Headroom added when working out amplifier power. */
   headroomDb: number
   /** Level the system is designed to deliver. */

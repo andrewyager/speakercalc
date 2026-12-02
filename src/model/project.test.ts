@@ -11,12 +11,26 @@ describe('project', () => {
     expect(toSimSpeakers(p, st)).toHaveLength(p.speakers.length)
   })
 
-  it('aligns a delay speaker at itself by default', () => {
+  it('aligns a delay speaker at itself with a fixed offset', () => {
     const p = defaultProject()
+    p.settings.offsetMode = 'fixed'
     const st = speakerStatuses(p, BUILT_IN_LIBRARY)
     const d = st['delay-1'].delay!
     expect(d.delayDistanceM).toBe(0)
     expect(st['delay-1'].delayMs).toBeCloseTo(delayTimeMs(d.mainDistanceM, 0, 20, 15), 6)
+  })
+
+  it('chooses the offset from the level in auto mode (the default)', () => {
+    const p = defaultProject()
+    const st = speakerStatuses(p, BUILT_IN_LIBRARY)['delay-1']
+    expect(st.auto).toBeDefined()
+    expect(st.delay!.offsetMs).toBe(st.auto!.offsetMs)
+    expect(st.delayMs).toBeCloseTo(st.auto!.delayMs, 9)
+    // Turning the delay speaker up 6 dB needs at least as much gap.
+    p.speakers[2].powerW *= 4
+    const louder = speakerStatuses(p, BUILT_IN_LIBRARY)['delay-1']
+    expect(louder.auto!.levelDiffDb - st.auto!.levelDiffDb).toBeCloseTo(6.02, 1)
+    expect(louder.delayMs).toBeGreaterThanOrEqual(st.delayMs)
   })
 
   it('a manual delay overrides the calculated one', () => {

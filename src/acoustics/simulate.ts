@@ -17,6 +17,7 @@ import {
 import { clamp, distance3, type Point3 } from './geometry'
 import { imageSources, type ImageSource } from './imageSources'
 import { meanAbsorption, meanScattering, totalSurfaceArea, type Room } from './room'
+import { echoWindowMs, haasAllowanceDb, SUMMING_WINDOW_MS, type Programme } from './precedence'
 import { airLossDb, combineLevels, splAtDistance, splAtOneMetre, travelTimeMs } from './sound'
 
 export type SpeakerRole = 'main' | 'delay'
@@ -40,9 +41,16 @@ export interface SimSettings {
   airAbsorptionPerM: number
   /** Include the diffuse reverberant field. */
   diffuse: boolean
-  /** Arrivals within this window after the first fuse with it (precedence effect). */
+  /** Echo window for speech: arrivals within this after the first fuse with it (precedence effect). */
   precedenceWindowMs: number
-  /** Arrivals more than this far below the loudest direct sound are ignored for precedence. */
+  /** Echo window for transients (clicks, claps, drums), ms. */
+  transientWindowMs: number
+  /** Which echo window applies (see precedence.ts). */
+  programme: Programme
+  /**
+   * Arrivals more than this far below the loudest direct sound are ignored
+   * for precedence; also the most a later arrival may beat the first by.
+   */
   significanceDb: number
 }
 
@@ -52,6 +60,8 @@ export const DEFAULT_SIM_SETTINGS: SimSettings = {
   airAbsorptionPerM: 0.0012,
   diffuse: true,
   precedenceWindowMs: 30,
+  transientWindowMs: 10,
+  programme: 'transient',
   significanceDb: 10,
 }
 
@@ -192,28 +202,80 @@ export type Localisation = 'stage' | 'pulled' | 'echo' | 'silent'
 
 /**
  * Precedence verdict from the direct arrivals at a point (CLAUDE.md
- * "Precedence and echo"):
- *  - silent: nothing audible
- *  - echo: a significant arrival comes more than the window after the first
- *  - pulled: the first significant arrival is a delay speaker, or a delay
- *    speaker is more than `significanceDb` louder than the best main
- *  - stage: otherwise
+ * "Precedence and echo"). The steps are in precedenceSteps (working.ts
+ * shows them); this is just the answer.
  */
 export function localise(direct: readonly Arrival[], settings: SimSettings): Localisation {
-  const audible = direct.filter((a) => Number.isFinite(a.levelDb))
-  if (audible.length === 0) return 'silent'
-  const loudest = Math.max(...audible.map((a) => a.levelDb))
-  const significant = audible
-    .filter((a) => a.levelDb >= loudest - settings.significanceDb)
-    .sort((a, b) => a.timeMs - b.timeMs)
-  const first = significant[0]
-  if (significant.some((a) => a.timeMs - first.timeMs > settings.precedenceWindowMs)) return 'echo'
+  return precedenceSteps(direct, settings).verdict
+}
+
+export interface PrecedenceStep {
+  arrival: Arrival
+  /** After the first significant arrival, ms. */
+  lagMs: number
+  /** Relative to the best main (or the first arrival if there are no mains), dB. */
+  levelDiffDb: number
+  /** How much louder it could be at this lag, dB (−Infinity past the window). */
+  allowanceDb: number
+  outcome: 'first' | 'quiet' | 'echo' | 'fused' | 'too-loud' | 'main'
+}
+
+export interface PrecedenceResult {
+  verdict: Localisation
+  windowMs: number
+  loudestDb: number
+  first?: Arrival
+  bestMainDb: number
+  steps: PrecedenceStep[]
+  reason: string
+}
+
+/**
+ * The precedence decision, step by step:
+ *  - silent: nothing audible
+ *  - significant arrivals are those within `significanceDb` of the loudest
+ *  - echo: a significant arrival comes more than the echo window after the first
+ *  - pulled: the first significant arrival is a delay speaker, or a delay
+ *    speaker is louder than the best main by more than the Haas allowance
+ *    at its lag (precedence.ts)
+ *  - stage: otherwise
+ */
+export function precedenceSteps(direct: readonly Arrival[], settings: SimSettings): PrecedenceResult {
+  const windowMs = echoWindowMs(settings)
+  const audible = direct.filter((a) => Number.isFinite(a.levelDb)).sort((a, b) => a.timeMs - b.timeMs)
+  if (audible.length === 0) {
+    return { verdict: 'silent', windowMs, loudestDb: -Infinity, bestMainDb: -Infinity, steps: [], reason: 'Nothing reaches this point.' }
+  }
+  const loudestDb = Math.max(...audible.map((a) => a.levelDb))
   const mains = audible.filter((a) => a.role === 'main')
-  if (mains.length === 0) return audible.every((a) => a.role === 'delay') ? 'pulled' : 'stage'
-  if (first.role !== 'main') return 'pulled'
-  const bestMain = Math.max(...mains.map((a) => a.levelDb))
-  if (audible.some((a) => a.role === 'delay' && a.levelDb - bestMain > settings.significanceDb)) return 'pulled'
-  return 'stage'
+  const bestMainDb = mains.length ? Math.max(...mains.map((a) => a.levelDb)) : -Infinity
+  const first = audible.find((a) => a.levelDb >= loudestDb - settings.significanceDb)!
+  const reference = Number.isFinite(bestMainDb) ? bestMainDb : first.levelDb
+  const steps: PrecedenceStep[] = audible.map((a) => {
+    const lagMs = a.timeMs - first.timeMs
+    const levelDiffDb = a.levelDb - reference
+    const allowanceDb = haasAllowanceDb(lagMs, windowMs, settings.significanceDb)
+    let outcome: PrecedenceStep['outcome']
+    if (a === first) outcome = 'first'
+    else if (a.levelDb < loudestDb - settings.significanceDb) outcome = 'quiet'
+    else if (lagMs > windowMs) outcome = 'echo'
+    else if (a.role === 'main') outcome = 'main'
+    else outcome = levelDiffDb > allowanceDb && lagMs > SUMMING_WINDOW_MS ? 'too-loud' : 'fused'
+    return { arrival: a, lagMs, levelDiffDb, allowanceDb, outcome }
+  })
+  const base = { windowMs, loudestDb, first, bestMainDb, steps }
+  const echo = steps.find((s) => s.outcome === 'echo')
+  if (echo) return { ...base, verdict: 'echo', reason: `A strong arrival comes ${echo.lagMs.toFixed(1)} ms after the first, past the ${windowMs} ms echo window.` }
+  if (mains.length === 0) {
+    const allDelay = audible.every((a) => a.role === 'delay')
+    return { ...base, verdict: allDelay ? 'pulled' : 'stage', reason: allDelay ? 'Only delay speakers reach this point.' : 'No main speaker reaches this point.' }
+  }
+  if (first.role !== 'main') return { ...base, verdict: 'pulled', reason: 'A delay speaker is the first strong arrival, so the sound seems to come from it.' }
+  const loud = steps.find((s) => s.outcome === 'too-loud')
+  if (loud) {
+    return { ...base, verdict: 'pulled', reason: `A delay speaker is ${loud.levelDiffDb.toFixed(1)} dB louder than the mains at a ${loud.lagMs.toFixed(1)} ms lag, but the most allowed there is ${Number.isFinite(loud.allowanceDb) ? loud.allowanceDb.toFixed(1) : '0.0'} dB.` }
+  }
+  return { ...base, verdict: 'stage', reason: 'A main arrives first and every later strong arrival is inside the window and within its level allowance.' }
 }
 
 export interface PerSpeakerResult {
