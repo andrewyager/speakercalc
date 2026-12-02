@@ -87,12 +87,15 @@ speaker profile creator builds and validates the speaker library.
 - **Air absorption:** `m` (1/m, intensity), default 0.0012 (about 1 kHz,
   20 °C, 50 % RH). Adds `10·log10(e)·m·d` dB loss on every path.
 - **RT60:** Sabine `0.161·V / (Sᾱ + 4mV)`; Eyring shown alongside.
-- **Precedence and echo:** at a point the image sits with the earliest
-  significant arrival. "Image at stage" if the first arrival within 10 dB of
-  the loudest direct sound is from a main speaker, or a delay speaker
-  arrives 0–30 ms after the main and no more than 10 dB louder. Echo risk
-  when a direct arrival is more than 50 ms after the first and within 10 dB
-  of it. These thresholds are project settings.
+- **Precedence and echo:** uses direct arrivals only (electronic delay +
+  travel time). "Significant" means within `significanceDb` (default 10 dB)
+  of the loudest direct arrival. Echo risk if any significant arrival comes
+  more than `precedenceWindowMs` (default 30 ms) after the first significant
+  one. Otherwise "pulled" if the first significant arrival is a delay
+  speaker, or a delay speaker is more than 10 dB louder than the best main.
+  Otherwise "stage". Both thresholds are project settings.
+- **The map** (`simulateGrid`) uses a fast path (`quickLevels`) that must
+  give the same numbers as `analysePoint`; a test checks this.
 
 ## Assumptions and what is out of scope
 

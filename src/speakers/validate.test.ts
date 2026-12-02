@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import example from '../../data/speakers.example.json'
+import polarExample from '../../data/speakers.polar-example.json'
 import { parseLibrary, polarFromCoverage, slugify, validateSpeaker } from './validate'
 
 const good = {
@@ -68,5 +69,13 @@ describe('speaker validation', () => {
 
   it('slugifies names', () => {
     expect(slugify('Example Audio EX-12 (fly)')).toBe('example-audio-ex-12-fly')
+  })
+})
+
+describe('polar example file', () => {
+  it('loads with no problems and keeps its polar data', () => {
+    const r = parseLibrary(polarExample)
+    expect(r.problems).toEqual([])
+    expect(r.speakers[0].polar?.horizontal).toHaveLength(8)
   })
 })

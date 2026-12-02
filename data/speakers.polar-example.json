@@ -1,0 +1,37 @@
+{
+  "note": "Template showing measured polar data. Levels are dB relative to on axis, angles 0 to 180 degrees off axis (the response is assumed symmetric). Replace the made-up numbers with manufacturer data, or build profiles in the app's Speaker profiles tab and export them.",
+  "speakers": [
+    {
+      "id": "example-12-measured",
+      "manufacturer": "Example Audio",
+      "model": "EX-12 (measured)",
+      "description": "EX-12 with a made-up polar table, to show the format",
+      "sensitivityDb": 97,
+      "powerContinuousW": 300,
+      "maxSplDb": 122,
+      "impedanceOhms": 8,
+      "coverageHorizontalDeg": 90,
+      "coverageVerticalDeg": 60,
+      "rearRejectionDb": -22,
+      "polar": {
+        "horizontal": [
+          { "angleDeg": 0, "db": 0 },
+          { "angleDeg": 15, "db": -0.5 },
+          { "angleDeg": 30, "db": -2 },
+          { "angleDeg": 45, "db": -6 },
+          { "angleDeg": 60, "db": -10 },
+          { "angleDeg": 90, "db": -15 },
+          { "angleDeg": 135, "db": -20 },
+          { "angleDeg": 180, "db": -22 }
+        ],
+        "vertical": [
+          { "angleDeg": 0, "db": 0 },
+          { "angleDeg": 15, "db": -1.5 },
+          { "angleDeg": 30, "db": -6 },
+          { "angleDeg": 45, "db": -11 },
+          { "angleDeg": 90, "db": -18 }
+        ]
+      }
+    }
+  ]
+}
