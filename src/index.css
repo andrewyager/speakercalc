@@ -359,3 +359,16 @@ tr.muted-row td:last-child { text-decoration: none; }
 .summary ul { list-style: none; padding: 0; margin: 3px 0 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .summary li { display: inline-flex; align-items: center; gap: 4px; }
 .summary .swatch { width: 9px; height: 9px; }
+
+/* Vertical aiming */
+.speaker .footprint { fill-opacity: 0.08; stroke-width: 0.08; stroke-dasharray: 0.5 0.3; }
+.speaker.main .footprint { fill: var(--main); stroke: var(--main); }
+.speaker.delay .footprint { fill: var(--delay); stroke: var(--delay); }
+.speaker.selected .footprint { fill-opacity: 0.18; stroke-width: 0.14; }
+.speaker .aim-line { stroke: #fff; stroke-width: 0.05; stroke-opacity: 0.5; }
+.speaker .aim-point { fill: #fff; stroke: #000; stroke-width: 0.05; }
+.aim-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 6px 8px; margin: 0 0 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.aim-bar strong { align-self: center; }
+.aim-bar .field { margin: 0; width: 110px; }
+.section-pos input { width: 160px; }
+.canvas3d.aiming { cursor: crosshair; }

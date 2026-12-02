@@ -55,10 +55,12 @@ describe('app smoke test', () => {
   it('renders the 3D view shell', () => {
     const project = defaultProject()
     const html = renderToString(createElement(View3D, {
-      project, statuses: speakerStatuses(project, BUILT_IN_LIBRARY), grid: null, layer: 'total',
-      range: { min: 70, max: 100 }, selection: null, focus: null,
+      project, statuses: speakerStatuses(project, BUILT_IN_LIBRARY), simSpeakers: [], grid: null, layer: 'total',
+      range: { min: 70, max: 100 }, selection: { kind: 'speaker', id: 'main-l' }, focus: null, onSelect: () => {}, onSpeaker: () => {},
     }))
     expect(html).toContain('canvas')
     expect(html).toContain('Level as height')
+    expect(html).toContain('Vertical section')
+    expect(html).toContain('Aim by clicking')
   })
 })

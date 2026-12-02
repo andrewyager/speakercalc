@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { normaliseAzimuth } from '../acoustics/directivity'
+import { coverageFootprint, normaliseAzimuth } from '../acoustics/directivity'
 import type { Point } from '../acoustics/geometry'
 import { LOCALISATION_CODES, type GridResult } from '../acoustics/simulate'
 import type { SpeakerStatus } from '../model/project'
@@ -156,6 +156,21 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
           return (
             <g key={s.id} className={`speaker ${s.role} ${selected ? 'selected' : ''}`}>
               <path d={`M ${cx} ${cy} L ${p0.x} ${p0.y} A ${r} ${r} 0 ${large} 1 ${p1.x} ${p1.y} Z`} className="coverage" pointerEvents="none" />
+              {st?.model && (() => {
+                const f = coverageFootprint({ x: s.x, y: s.y, z: s.z }, s, st.model.coverageHorizontalDeg, st.model.coverageVerticalDeg,
+                  project.settings.listeningHeightM, Math.max(W, L) * 3)
+                return (
+                  <g clipPath="url(#room-clip)" pointerEvents="none">
+                    <polygon points={f.outline.map((q) => `${q.x},${Y(q.y)}`).join(' ')} className="footprint" />
+                    {f.aimPoint && (
+                      <>
+                        <line x1={cx} y1={cy} x2={f.aimPoint.x} y2={Y(f.aimPoint.y)} className="aim-line" />
+                        <circle cx={f.aimPoint.x} cy={Y(f.aimPoint.y)} r={size * 0.35} className="aim-point" />
+                      </>
+                    )}
+                  </g>
+                )
+              })()}
               <line x1={cx} y1={cy} x2={ax} y2={ay} className="aim" pointerEvents="none" />
               <g
                 className="handle"

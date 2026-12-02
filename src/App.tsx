@@ -381,7 +381,11 @@ export default function App() {
               </div>
             )}
             {viewMode === '3d' ? (
-              <View3D project={project} statuses={statuses} grid={grid} layer={layer} range={range} selection={selection} focus={target?.point ?? null} />
+              <View3D
+                project={project} statuses={statuses} simSpeakers={simSpeakers} grid={grid} layer={layer} range={range}
+                selection={selection} focus={target?.point ?? null} onSelect={setSelection}
+                onSpeaker={(sp) => update({ speakers: project.speakers.map((x) => (x.id === sp.id ? sp : x)) })}
+              />
             ) : (
             <RoomView
               project={project}
