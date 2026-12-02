@@ -3,16 +3,24 @@
     "This file is the test data. People own it. The AI may read it but must not change it.",
     "Every expected number here was worked out by hand, or checked by hand, by the person named in checkedBy.",
     "Fill in each null from your paper working for docs/acoustics.md. Round dB and ms to one decimal place.",
-    "If the AI suggests a new case, work it out on paper first. Add it here only when your answer and its answer agree."
+    "If the AI suggests a new case, work it out on paper first. Add it here only when your answer and its answer agree.",
+    "On the simulator branch the supervisor asked Claude to fill this file in. Those cases say so in checkedBy and still need a human to check them on paper."
   ],
-  "tolerance": { "db": 0.1, "ms": 0.1, "metresPerSecond": 0.1, "w": 1 },
+  "tolerance": { "db": 0.1, "ms": 0.1, "metresPerSecond": 0.1, "w": 1, "seconds": 0.01, "ratio": 0.05 },
   "cases": [
     {
       "id": "speed-of-sound-20c",
-      "what": "Speed of sound at 20 degrees, using the method chosen in CLAUDE.md",
+      "what": "Speed of sound at 20 degrees, using c = 331.3 + 0.606 T",
       "inputs": { "temperatureC": 20 },
-      "expected": { "metresPerSecond": null },
-      "checkedBy": null
+      "expected": { "metresPerSecond": 343.4 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "speed-of-sound-35c",
+      "what": "Speed of sound at 35 degrees, using c = 331.3 + 0.606 T",
+      "inputs": { "temperatureC": 35 },
+      "expected": { "metresPerSecond": 352.5 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "worked-example",
@@ -25,57 +33,101 @@
       "id": "exercise-1",
       "what": "Level at a distance from one speaker",
       "inputs": { "sensitivityDb": 97, "powerW": 100, "distanceM": 8 },
-      "expected": { "splDb": null },
-      "checkedBy": null
+      "expected": { "splDb": 98.9 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-2",
       "what": "Level at double the distance of exercise 1",
       "inputs": { "sensitivityDb": 97, "powerW": 100, "distanceM": 16 },
-      "expected": { "splDb": null },
-      "checkedBy": null
+      "expected": { "splDb": 92.9 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-3a",
       "what": "Two equal levels combined",
       "inputs": { "levelsDb": [95, 95] },
-      "expected": { "totalDb": null },
-      "checkedBy": null
+      "expected": { "totalDb": 98.0 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-3b",
       "what": "A level combined with one 10 dB quieter",
       "inputs": { "levelsDb": [95, 85] },
-      "expected": { "totalDb": null },
-      "checkedBy": null
+      "expected": { "totalDb": 95.4 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-4",
       "what": "Delay time at 20 degrees",
       "inputs": { "mainDistanceM": 20, "delayDistanceM": 5, "temperatureC": 20, "offsetMs": 15 },
-      "expected": { "delayMs": null },
-      "checkedBy": null
+      "expected": { "delayMs": 58.7 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-5",
       "what": "Delay time at 35 degrees",
       "inputs": { "mainDistanceM": 20, "delayDistanceM": 5, "temperatureC": 35, "offsetMs": 15 },
-      "expected": { "delayMs": null },
-      "checkedBy": null
+      "expected": { "delayMs": 57.6 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-6",
-      "what": "Power to sound twice as loud, starting from 100 W (decide 9 or 10 dB in CLAUDE.md)",
+      "what": "Power to sound twice as loud, starting from 100 W (CLAUDE.md: twice as loud is +10 dB)",
       "inputs": { "startPowerW": 100 },
-      "expected": { "increaseDb": null, "powerW": null },
-      "checkedBy": null
+      "expected": { "increaseDb": 10, "powerW": 1000 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     },
     {
       "id": "exercise-7",
       "what": "Level at 1 m at full continuous power (EX-12)",
       "inputs": { "sensitivityDb": 97, "powerW": 300, "distanceM": 1 },
-      "expected": { "splDb": null },
-      "checkedBy": null
+      "expected": { "splDb": 121.8 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "directivity-q-90x60",
+      "what": "Directivity factor and index from coverage angles, Q = 180 / asin(sin(H/2) sin(V/2))",
+      "inputs": { "coverageHorizontalDeg": 90, "coverageVerticalDeg": 60 },
+      "expected": { "q": 8.69, "diDb": 9.4 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "sabine-rt60",
+      "what": "Reverberation time of a 10 x 20 x 5 m room with alpha 0.2 on every surface, no air absorption",
+      "inputs": { "widthM": 10, "lengthM": 20, "heightM": 5, "alpha": 0.2 },
+      "expected": { "sabineS": 1.15, "eyringS": 1.03 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "floor-reflection",
+      "what": "Omni speaker (97 dB, 100 W) 3 m up, listener 4 m away horizontally at 1 m height. Floor alpha 0.2, no scattering, no air absorption, 20 degrees.",
+      "inputs": {
+        "sensitivityDb": 97, "powerW": 100, "speakerHeightM": 3, "listenerHeightM": 1,
+        "horizontalDistanceM": 4, "floorAlpha": 0.2, "temperatureC": 20
+      },
+      "expected": { "directDb": 104.0, "reflectionDb": 101.0, "reflectionLagMs": 3.4 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "reverberant-level",
+      "what": "Hopkins-Stryker reverberant level for an omni speaker (97 dB, 100 W) in the sabine-rt60 room, no explicit reflections (order 0)",
+      "inputs": {
+        "sensitivityDb": 97, "powerW": 100, "q": 1,
+        "widthM": 10, "lengthM": 20, "heightM": 5, "alpha": 0.2, "scattering": 0.1, "reflectionOrder": 0
+      },
+      "expected": { "soundPowerDb": 128.0, "diffuseDb": 111.6 },
+      "checkedBy": "Claude (calculated; needs a human check)"
+    },
+    {
+      "id": "diffuse-after-first-order",
+      "what": "Same as reverberant-level, but first-order reflections are tracked explicitly, so less energy is left in the diffuse field",
+      "inputs": {
+        "sensitivityDb": 97, "powerW": 100, "q": 1,
+        "widthM": 10, "lengthM": 20, "heightM": 5, "alpha": 0.2, "scattering": 0.1, "reflectionOrder": 1
+      },
+      "expected": { "diffuseDb": 110.7 },
+      "checkedBy": "Claude (calculated; needs a human check)"
     }
   ]
 }
