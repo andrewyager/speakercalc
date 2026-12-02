@@ -9,6 +9,7 @@ import {
   localise,
   prepareSpeakers,
   simulateGrid,
+  simulateSection,
   soundPowerLevelDb,
   type Arrival,
   type SimSettings,
@@ -164,5 +165,23 @@ describe('fast grid path', () => {
     expect(g.directDb[k]).toBeCloseTo(r.directDb, 3)
     expect(g.reflectionsDb[k]).toBeCloseTo(r.reflectionsDb, 3)
     expect(LOCALISATION_CODES[g.localisation[k]]).toBe(r.localisation)
+  })
+})
+
+describe('vertical section', () => {
+  it('matches the point analysis and shows a tilted speaker favouring the floor in front', () => {
+    const room = uniformRoom(10, 30, 8, { absorption: 1, scattering: 0 })
+    const settings = { ...DEFAULT_SIM_SETTINGS, reflectionOrder: 0, diffuse: false, airAbsorptionPerM: 0 }
+    const s = speaker({ position: { x: 5, y: 0.5, z: 6 }, tiltDeg: 30, directivity: { coverageHorizontalDeg: 90, coverageVerticalDeg: 20 } })
+    const sec = simulateSection(room, [s], settings, { axis: 'x', atM: 5, resolutionM: 1 })
+    expect(sec.cols).toBe(30)
+    expect(sec.rows).toBe(8)
+    const k = 1 * sec.cols + 10 // z = 1.5, y = 10.5
+    const r = analysePoint(prepareSpeakers(room, [s], settings), { x: 5, y: 10.5, z: 1.5 }, settings)
+    expect(sec.totalDb[k]).toBeCloseTo(r.totalDb, 3)
+    // Same distance band: on the tilted axis (low) is louder than high up near the ceiling.
+    const low = sec.directDb[1 * sec.cols + 9]
+    const high = sec.directDb[7 * sec.cols + 9]
+    expect(low).toBeGreaterThan(high)
   })
 })

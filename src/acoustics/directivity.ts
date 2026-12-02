@@ -146,3 +146,85 @@ export function normaliseAzimuth(deg: number): number {
   const a = ((((deg + 180) % 360) + 360) % 360) - 180
   return a === -180 ? 180 : a + 0
 }
+
+/** A speaker's own axes: forward (f), right (r) and up (u), as unit vectors. */
+export function aimBasis(aim: Aim): { f: Point3; r: Point3; u: Point3 } {
+  const a = aim.azimuthDeg * DEG
+  const t = aim.tiltDeg * DEG
+  return {
+    f: { x: Math.sin(a) * Math.cos(t), y: Math.cos(a) * Math.cos(t), z: -Math.sin(t) },
+    r: { x: Math.cos(a), y: -Math.sin(a), z: 0 },
+    u: { x: Math.sin(a) * Math.sin(t), y: Math.cos(a) * Math.sin(t), z: Math.cos(t) },
+  }
+}
+
+/**
+ * World direction for angles off a speaker's axis: h across (positive to the
+ * speaker's right), v up (positive above its axis). Inverse of offAxisAngles.
+ */
+export function directionOffAxis(aim: Aim, hDeg: number, vDeg: number): Point3 {
+  const { f, r, u } = aimBasis(aim)
+  const ch = Math.cos(hDeg * DEG)
+  const sh = Math.sin(hDeg * DEG)
+  const cv = Math.cos(vDeg * DEG)
+  const sv = Math.sin(vDeg * DEG)
+  const fw = cv * ch
+  const sd = cv * sh
+  return {
+    x: f.x * fw + r.x * sd + u.x * sv,
+    y: f.y * fw + r.y * sd + u.y * sv,
+    z: f.z * fw + r.z * sd + u.z * sv,
+  }
+}
+
+/**
+ * Directions around the −6 dB edge of the coverage-angle model: the ellipse
+ * h = (H/2)·cos φ, v = (V/2)·sin φ, where the attenuation is exactly −6 dB.
+ * Half-angles are capped at 85° so the edge stays in front of the box.
+ */
+export function coverageRim(aim: Aim, coverageHorizontalDeg: number, coverageVerticalDeg: number, steps = 48): Point3[] {
+  const hh = Math.min(coverageHorizontalDeg / 2, 85)
+  const vv = Math.min(coverageVerticalDeg / 2, 85)
+  const out: Point3[] = []
+  for (let k = 0; k < steps; k++) {
+    const phi = (2 * Math.PI * k) / steps
+    out.push(directionOffAxis(aim, hh * Math.cos(phi), vv * Math.sin(phi)))
+  }
+  return out
+}
+
+export interface Footprint {
+  /** Where each rim direction meets the plane, or reaches `maxRangeM` if it never does. */
+  outline: Point3[]
+  /** Whether each outline point is a real hit on the plane. */
+  hits: boolean[]
+  /** Where the speaker's axis meets the plane, if it points down to it. */
+  aimPoint: Point3 | null
+}
+
+/**
+ * The −6 dB coverage footprint on a horizontal plane at `planeZ`, e.g. the
+ * listening height. Directions that never reach the plane stop at `maxRangeM`.
+ */
+export function coverageFootprint(
+  position: Point3,
+  aim: Aim,
+  coverageHorizontalDeg: number,
+  coverageVerticalDeg: number,
+  planeZ: number,
+  maxRangeM: number,
+  steps = 48,
+): Footprint {
+  const reach = (d: Point3): { p: Point3; hit: boolean } => {
+    const dz = planeZ - position.z
+    const t = d.z !== 0 ? dz / d.z : Infinity
+    if (t > 0 && Math.hypot(d.x * t, d.y * t, d.z * t) <= maxRangeM) {
+      return { p: { x: position.x + d.x * t, y: position.y + d.y * t, z: planeZ }, hit: true }
+    }
+    const len = maxRangeM / Math.hypot(d.x, d.y, d.z)
+    return { p: { x: position.x + d.x * len, y: position.y + d.y * len, z: position.z + d.z * len }, hit: false }
+  }
+  const rim = coverageRim(aim, coverageHorizontalDeg, coverageVerticalDeg, steps).map(reach)
+  const axis = reach(aimVector(aim))
+  return { outline: rim.map((r) => r.p), hits: rim.map((r) => r.hit), aimPoint: axis.hit ? axis.p : null }
+}

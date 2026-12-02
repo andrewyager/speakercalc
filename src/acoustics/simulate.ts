@@ -8,6 +8,7 @@
  *   diffuse      what the image sources do not track (CLAUDE.md "Diffuse field")
  */
 import {
+  aimBasis,
   directivityQ,
   offAxisAttenuationDb,
   type Aim,
@@ -103,15 +104,7 @@ export interface PreparedSpeaker {
   basis: { f: Point3; r: Point3; u: Point3 }
 }
 
-function speakerBasis(aim: Aim): { f: Point3; r: Point3; u: Point3 } {
-  const a = (aim.azimuthDeg * Math.PI) / 180
-  const t = (aim.tiltDeg * Math.PI) / 180
-  return {
-    f: { x: Math.sin(a) * Math.cos(t), y: Math.cos(a) * Math.cos(t), z: -Math.sin(t) },
-    r: { x: Math.cos(a), y: -Math.sin(a), z: 0 },
-    u: { x: Math.sin(a) * Math.sin(t), y: Math.cos(a) * Math.sin(t), z: Math.cos(t) },
-  }
-}
+const speakerBasis = aimBasis
 
 const RAD_TO_DEG = 180 / Math.PI
 
@@ -412,4 +405,65 @@ export function gridStats(values: Float32Array): { min: number; max: number; mea
     count++
   }
   return { min, max, mean: count ? sum / count : NaN, spread: count ? max - min : NaN }
+}
+
+export interface SectionOptions {
+  /** 'x': the plane x = atM, running along the room. 'y': the plane y = atM, across it. */
+  axis: 'x' | 'y'
+  atM: number
+  resolutionM: number
+}
+
+export interface SectionResult {
+  axis: 'x' | 'y'
+  atM: number
+  /** Cells along the plane (y for axis 'x', x for axis 'y'). */
+  cols: number
+  /** Cells up the plane, row 0 at the floor. */
+  rows: number
+  resolutionM: number
+  totalDb: Float32Array
+  directDb: Float32Array
+  reflectionsDb: Float32Array
+  directToReverberantDb: Float32Array
+  localisation: Uint8Array
+}
+
+/** Simulate a vertical slice through the room, to see vertical coverage. */
+export function simulateSection(
+  room: Room,
+  speakers: readonly SimSpeaker[],
+  settings: SimSettings,
+  options: SectionOptions,
+): SectionResult {
+  const res = Math.max(0.05, options.resolutionM)
+  const along = options.axis === 'x' ? room.lengthM : room.widthM
+  const at = clamp(options.atM, 0, options.axis === 'x' ? room.widthM : room.lengthM)
+  const cols = Math.max(1, Math.ceil(along / res))
+  const rows = Math.max(1, Math.ceil(room.heightM / res))
+  const n = cols * rows
+  const out: SectionResult = {
+    axis: options.axis, atM: at, cols, rows, resolutionM: res,
+    totalDb: new Float32Array(n), directDb: new Float32Array(n), reflectionsDb: new Float32Array(n),
+    directToReverberantDb: new Float32Array(n), localisation: new Uint8Array(n),
+  }
+  const prepared = prepareSpeakers(room, speakers, settings)
+  const direct: Arrival[] = prepared.map((p) => ({
+    speakerId: p.speaker.id, role: p.speaker.role, order: 0, timeMs: 0, levelDb: -Infinity, pathM: 0,
+  }))
+  for (let j = 0; j < rows; j++) {
+    const z = Math.min((j + 0.5) * res, room.heightM)
+    for (let i = 0; i < cols; i++) {
+      const u = Math.min((i + 0.5) * res, along)
+      const point = options.axis === 'x' ? { x: at, y: u, z } : { x: u, y: at, z }
+      const r = quickLevels(prepared, point, settings, direct)
+      const k = j * cols + i
+      out.totalDb[k] = r.totalDb
+      out.directDb[k] = r.directDb
+      out.reflectionsDb[k] = r.reflectionsDb
+      out.directToReverberantDb[k] = r.directToReverberantDb
+      out.localisation[k] = LOCALISATION_CODES.indexOf(localise(direct, settings))
+    }
+  }
+  return out
 }

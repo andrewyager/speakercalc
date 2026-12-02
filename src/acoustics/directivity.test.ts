@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   aimAt,
   aimVector,
+  coverageFootprint,
+  coverageRim,
+  directionOffAxis,
   normaliseAzimuth,
   directivityIndexDb,
   directivityQ,
@@ -121,5 +124,45 @@ describe('aiming at a target', () => {
     expect(normaliseAzimuth(180)).toBe(180)
     expect(normaliseAzimuth(-180)).toBe(180)
     expect(normaliseAzimuth(45)).toBe(45)
+  })
+})
+
+describe('coverage footprint', () => {
+  const at = { x: 10, y: 0, z: 5 }
+
+  it('directionOffAxis inverts offAxisAngles', () => {
+    const aim = { azimuthDeg: 25, tiltDeg: 15 }
+    const d = directionOffAxis(aim, 30, -10)
+    const a = offAxisAngles(at, aim, { x: at.x + d.x, y: at.y + d.y, z: at.z + d.z })
+    expect(a.horizontalDeg).toBeCloseTo(30, 6)
+    expect(a.verticalDeg).toBeCloseTo(10, 6)
+  })
+
+  it('every rim direction is exactly −6 dB in the coverage model', () => {
+    const aim = { azimuthDeg: -20, tiltDeg: 12 }
+    const spec = { coverageHorizontalDeg: 90, coverageVerticalDeg: 40 }
+    for (const d of coverageRim(aim, 90, 40, 24)) {
+      const a = offAxisAngles(at, aim, { x: at.x + d.x, y: at.y + d.y, z: at.z + d.z })
+      expect(offAxisAttenuationDb(spec, a.horizontalDeg, a.verticalDeg)).toBeCloseTo(-6, 6)
+    }
+  })
+
+  it('a speaker tilted 45° down from 4 m above the plane aims 4 m in front', () => {
+    const f = coverageFootprint(at, { azimuthDeg: 0, tiltDeg: 45 }, 90, 40, 1, 100)
+    expect(f.aimPoint!.y).toBeCloseTo(4, 6)
+    expect(f.aimPoint!.z).toBe(1)
+    expect(f.hits.every(Boolean)).toBe(true)
+  })
+
+  it('tilting further down pulls the footprint towards the speaker', () => {
+    const far = coverageFootprint(at, { azimuthDeg: 0, tiltDeg: 15 }, 90, 40, 1, 200)
+    const near = coverageFootprint(at, { azimuthDeg: 0, tiltDeg: 35 }, 90, 40, 1, 200)
+    expect(near.aimPoint!.y).toBeLessThan(far.aimPoint!.y)
+  })
+
+  it('a speaker pointing level never reaches the floor on its axis', () => {
+    const f = coverageFootprint(at, { azimuthDeg: 0, tiltDeg: 0 }, 90, 40, 1, 50)
+    expect(f.aimPoint).toBeNull()
+    expect(f.hits.some((h) => !h)).toBe(true)
   })
 })

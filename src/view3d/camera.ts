@@ -58,3 +58,44 @@ export function defaultCamera(widthM: number, lengthM: number, heightM: number):
     fovDeg: 45,
   }
 }
+
+export interface Ray {
+  origin: Point3
+  dir: Point3
+}
+
+/** The world ray through a screen pixel, from the camera. Inverse of makeProjector. */
+export function screenRay(cam: Camera, width: number, height: number, sx: number, sy: number): Ray {
+  const yaw = (cam.yawDeg * Math.PI) / 180
+  const pitch = (cam.pitchDeg * Math.PI) / 180
+  const cy = Math.cos(yaw)
+  const sy_ = Math.sin(yaw)
+  const cp = Math.cos(pitch)
+  const sp = Math.sin(pitch)
+  const f = height / 2 / Math.tan((cam.fovDeg * Math.PI) / 360)
+  const right = { x: cy, y: -sy_, z: 0 }
+  const forward = { x: sy_ * cp, y: cy * cp, z: -sp }
+  const up = { x: sy_ * sp, y: cy * sp, z: cp }
+  const a = (sx - width / 2) / f
+  const b = (height / 2 - sy) / f
+  return {
+    origin: {
+      x: cam.target.x - cam.distance * forward.x,
+      y: cam.target.y - cam.distance * forward.y,
+      z: cam.target.z - cam.distance * forward.z,
+    },
+    dir: {
+      x: forward.x + right.x * a + up.x * b,
+      y: forward.y + right.y * a + up.y * b,
+      z: forward.z + right.z * a + up.z * b,
+    },
+  }
+}
+
+/** Where a ray meets the horizontal plane at height z, if in front of the camera. */
+export function intersectPlaneZ(ray: Ray, z: number): Point3 | null {
+  if (ray.dir.z === 0) return null
+  const t = (z - ray.origin.z) / ray.dir.z
+  if (t <= 0) return null
+  return { x: ray.origin.x + ray.dir.x * t, y: ray.origin.y + ray.dir.y * t, z }
+}
