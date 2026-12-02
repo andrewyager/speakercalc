@@ -1,20 +1,303 @@
-import { Speaker } from 'lucide-react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import type { Point } from './acoustics/geometry'
+import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
+import { BUILT_IN_LIBRARY } from './model/library'
+import { defaultProject, newId, readProject, speakerStatuses, toSimSpeakers } from './model/project'
+import { downloadJson, load, save } from './model/storage'
+import type { Listener, PlacedSpeaker, Project, SpeakerModel } from './model/types'
+import { parseLibrary } from './speakers/validate'
+import { gradientCss, LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './components/colour'
+import { NumberField } from './components/fields'
+import { ResultsPanel } from './components/ResultsPanel'
+import { RoomPanel } from './components/RoomPanel'
+import { RoomView, type MapLayer, type Selection } from './components/RoomView'
+import { SelectionPanel } from './components/SelectionPanel'
+import { SpeakerLibraryEditor } from './components/SpeakerLibraryEditor'
 
-function App() {
-  return (
-    <main>
-      <h1>
-        <Speaker size={32} aria-hidden="true" /> Speaker Planner
-      </h1>
-      <p>
-        The scaffold runs. Nothing is built yet, and that is on purpose.
-      </p>
-      <p>
-        Start with <code>README.md</code>, then write <code>CLAUDE.md</code>{' '}
-        before you ask the AI for any code.
-      </p>
-    </main>
-  )
+const PROJECT_KEY = 'speakerPlanner.project'
+const LIBRARY_KEY = 'speakerPlanner.library'
+
+const LAYERS: { value: MapLayer; label: string }[] = [
+  { value: 'total', label: 'Total level' },
+  { value: 'direct', label: 'Direct sound' },
+  { value: 'reflections', label: 'Early reflections' },
+  { value: 'drr', label: 'Direct to reverberant' },
+  { value: 'localisation', label: 'Where the sound seems to come from' },
+  { value: 'none', label: 'No map' },
+]
+
+function initialProject(): Project {
+  const saved = load<unknown>(PROJECT_KEY)
+  if (saved) {
+    try {
+      return readProject(saved)
+    } catch {
+      // Fall through to a fresh project.
+    }
+  }
+  return defaultProject()
 }
 
-export default App
+function initialLibrary(): SpeakerModel[] {
+  const saved = load<unknown>(LIBRARY_KEY)
+  if (saved) {
+    const parsed = parseLibrary(saved)
+    if (!parsed.fatal && parsed.speakers.length) return parsed.speakers
+  }
+  return BUILT_IN_LIBRARY
+}
+
+export default function App() {
+  const [tab, setTab] = useState<'planner' | 'library'>('planner')
+  const [project, setProject] = useState<Project>(initialProject)
+  const [library, setLibrary] = useState<SpeakerModel[]>(initialLibrary)
+  const [selection, setSelection] = useState<Selection>(null)
+  const [probe, setProbe] = useState<Point | null>(null)
+  const [layer, setLayer] = useState<MapLayer>('total')
+  const [autoRange, setAutoRange] = useState(true)
+  const [manualRange, setManualRange] = useState({ min: 70, max: 110 })
+  const [error, setError] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => save(PROJECT_KEY, project), [project])
+  useEffect(() => save(LIBRARY_KEY, { speakers: library }), [library])
+
+  const statuses = useMemo(() => speakerStatuses(project, library), [project, library])
+  const simSpeakers = useMemo(() => toSimSpeakers(project, statuses), [project, statuses])
+
+  // The map is the slow part, so it follows a deferred copy and lags a frame behind while dragging.
+  const deferred = useDeferredValue({ project, simSpeakers })
+  const grid = useMemo(() => {
+    const p = deferred.project
+    if (deferred.simSpeakers.length === 0) return null
+    return simulateGrid(p.room, deferred.simSpeakers, p.settings, {
+      resolutionM: p.settings.gridResolutionM,
+      heightM: p.settings.listeningHeightM,
+    })
+  }, [deferred])
+
+  const stats = useMemo(() => {
+    if (!grid) return null
+    const values = layer === 'direct' ? grid.directDb : layer === 'reflections' ? grid.reflectionsDb : layer === 'drr' ? grid.directToReverberantDb : grid.totalDb
+    return gridStats(values)
+  }, [grid, layer])
+
+  const range = useMemo(() => {
+    if (layer === 'drr') return { min: -10, max: 20 }
+    if (!autoRange || !stats || !Number.isFinite(stats.max)) return manualRange
+    const max = Math.ceil(stats.max)
+    return { min: Math.max(Math.floor(stats.min), max - 30), max }
+  }, [layer, autoRange, stats, manualRange])
+
+  const selectedListener = selection?.kind === 'listener' ? project.listeners.find((l) => l.id === selection.id) : undefined
+  const target = selectedListener
+    ? { point: { x: selectedListener.x, y: selectedListener.y, z: selectedListener.z }, label: selectedListener.name }
+    : probe
+      ? { point: { ...probe, z: project.settings.listeningHeightM }, label: 'the probe point' }
+      : project.listeners[0]
+        ? { point: { x: project.listeners[0].x, y: project.listeners[0].y, z: project.listeners[0].z }, label: project.listeners[0].name }
+        : null
+
+  const result = useMemo(() => {
+    if (!target || simSpeakers.length === 0) return null
+    return analysePoint(prepareSpeakers(project.room, simSpeakers, project.settings), target.point, project.settings)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, simSpeakers, target?.point.x, target?.point.y, target?.point.z])
+
+  const usage = useMemo(() => {
+    const u: Record<string, number> = {}
+    for (const s of project.speakers) u[s.modelId] = (u[s.modelId] ?? 0) + 1
+    return u
+  }, [project.speakers])
+
+  const update = (patch: Partial<Project>) => setProject((p) => ({ ...p, ...patch }))
+
+  function addSpeaker(role: 'main' | 'delay') {
+    const { widthM: W, lengthM: L, heightM: H } = project.room
+    const count = project.speakers.filter((s) => s.role === role).length + 1
+    const modelId = library.find((m) => m.id === (role === 'main' ? 'example-15-two-way' : 'example-12-two-way'))?.id ?? library[0]?.id ?? ''
+    const s: PlacedSpeaker = {
+      id: newId(role),
+      name: role === 'main' ? `Main ${count}` : `Delay ${count}`,
+      modelId,
+      role,
+      powerW: role === 'main' ? 400 : 150,
+      x: W / 2,
+      y: role === 'main' ? 1 : Math.round(L * 0.55),
+      z: Math.min(H, role === 'main' ? 5 : 4),
+      azimuthDeg: 0,
+      tiltDeg: 8,
+      delayReference: 'self',
+      manualDelayMs: null,
+    }
+    update({ speakers: [...project.speakers, s] })
+    setSelection({ kind: 'speaker', id: s.id })
+  }
+
+  function addListener() {
+    const l: Listener = {
+      id: newId('listener'),
+      name: `Listener ${project.listeners.length + 1}`,
+      x: probe?.x ?? project.room.widthM / 2,
+      y: probe?.y ?? project.room.lengthM * 0.75,
+      z: project.settings.listeningHeightM,
+    }
+    update({ listeners: [...project.listeners, l] })
+    setSelection({ kind: 'listener', id: l.id })
+  }
+
+  function move(kind: 'speaker' | 'listener', id: string, p: Point) {
+    setProject((pr) =>
+      kind === 'speaker'
+        ? { ...pr, speakers: pr.speakers.map((s) => (s.id === id ? { ...s, x: p.x, y: p.y } : s)) }
+        : { ...pr, listeners: pr.listeners.map((l) => (l.id === id ? { ...l, x: p.x, y: p.y } : l)) },
+    )
+  }
+
+  function remove(sel: NonNullable<Selection>) {
+    if (sel.kind === 'speaker') update({ speakers: project.speakers.filter((s) => s.id !== sel.id) })
+    else update({ listeners: project.listeners.filter((l) => l.id !== sel.id) })
+    setSelection(null)
+  }
+
+  function duplicate(sel: NonNullable<Selection>) {
+    const offset = (v: number, max: number) => Math.min(max, v + 2)
+    if (sel.kind === 'speaker') {
+      const s = project.speakers.find((x) => x.id === sel.id)
+      if (!s) return
+      const copy = { ...s, id: newId(s.role), name: `${s.name} copy`, x: offset(s.x, project.room.widthM) }
+      update({ speakers: [...project.speakers, copy] })
+      setSelection({ kind: 'speaker', id: copy.id })
+    } else {
+      const l = project.listeners.find((x) => x.id === sel.id)
+      if (!l) return
+      const copy = { ...l, id: newId('listener'), name: `${l.name} copy`, x: offset(l.x, project.room.widthM) }
+      update({ listeners: [...project.listeners, copy] })
+      setSelection({ kind: 'listener', id: copy.id })
+    }
+  }
+
+  async function importProject(file: File) {
+    try {
+      setProject(readProject(JSON.parse(await file.text())))
+      setSelection(null)
+      setProbe(null)
+      setError(null)
+    } catch (e) {
+      setError(`Could not open that project: ${(e as Error).message}`)
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <h1><Speaker size={22} aria-hidden="true" /> Speaker Planner</h1>
+        <nav className="tabs" aria-label="Views">
+          <button type="button" className={tab === 'planner' ? 'active' : ''} onClick={() => setTab('planner')}>
+            <LayoutGrid size={16} aria-hidden="true" /> Planner
+          </button>
+          <button type="button" className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}>
+            <Headphones size={16} aria-hidden="true" /> Speaker profiles
+          </button>
+        </nav>
+        {tab === 'planner' && (
+          <div className="tools">
+            <input className="project-name" aria-label="Project name" value={project.name} onChange={(e) => update({ name: e.target.value })} />
+            <button type="button" onClick={() => addSpeaker('main')}><Plus size={14} aria-hidden="true" /> Main</button>
+            <button type="button" onClick={() => addSpeaker('delay')}><Plus size={14} aria-hidden="true" /> Delay</button>
+            <button type="button" onClick={addListener}><User size={14} aria-hidden="true" /> Listener</button>
+            <span className="temp"><Thermometer size={14} aria-hidden="true" />
+              <NumberField label="Air" unit="°C" value={project.settings.temperatureC} min={-20} max={50} step={1}
+                onChange={(v) => update({ settings: { ...project.settings, temperatureC: v } })} />
+            </span>
+            <button type="button" onClick={() => downloadJson(`${project.name || 'project'}.json`, project)}><Download size={14} aria-hidden="true" /> Save</button>
+            <button type="button" onClick={() => fileRef.current?.click()}><Upload size={14} aria-hidden="true" /> Open</button>
+            <button type="button" className="ghost" onClick={() => { setProject(defaultProject()); setSelection(null); setProbe(null) }}>
+              <FilePlus size={14} aria-hidden="true" /> New
+            </button>
+            <input ref={fileRef} type="file" accept=".json,application/json" hidden
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void importProject(f); e.target.value = '' }} />
+          </div>
+        )}
+      </header>
+      {error && <p className="error banner" role="alert">{error} <button type="button" className="ghost" onClick={() => setError(null)}>Dismiss</button></p>}
+
+      {tab === 'library' ? (
+        <SpeakerLibraryEditor library={library} onChange={setLibrary} usage={usage} />
+      ) : (
+        <div className="planner">
+          <div className="col left">
+            <RoomPanel room={project.room} settings={project.settings} onRoom={(room) => update({ room })} onSettings={(settings) => update({ settings })} />
+            <SelectionPanel
+              project={project}
+              library={library}
+              statuses={statuses}
+              selection={selection}
+              onSpeaker={(s) => update({ speakers: project.speakers.map((x) => (x.id === s.id ? s : x)) })}
+              onListener={(l) => update({ listeners: project.listeners.map((x) => (x.id === l.id ? l : x)) })}
+              onDelete={remove}
+              onDuplicate={duplicate}
+            />
+          </div>
+          <div className="col centre">
+            <div className="map-controls">
+              <label className="field inline"><span>Map</span>
+                <select value={layer} onChange={(e) => setLayer(e.target.value as MapLayer)}>
+                  {LAYERS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                </select>
+              </label>
+              {layer !== 'localisation' && layer !== 'none' && layer !== 'drr' && (
+                <>
+                  <label className="check"><input type="checkbox" checked={autoRange} onChange={(e) => setAutoRange(e.target.checked)} /> Auto range (30 dB)</label>
+                  {!autoRange && (
+                    <>
+                      <NumberField label="From" unit="dB" value={manualRange.min} step={1} onChange={(v) => setManualRange((r) => ({ ...r, min: v }))} />
+                      <NumberField label="To" unit="dB" value={manualRange.max} step={1} onChange={(v) => setManualRange((r) => ({ ...r, max: v }))} />
+                    </>
+                  )}
+                </>
+              )}
+              {stats && layer !== 'localisation' && layer !== 'none' && Number.isFinite(stats.max) && (
+                <span className="stats">min {stats.min.toFixed(1)} · max {stats.max.toFixed(1)} · spread {stats.spread.toFixed(1)} dB</span>
+              )}
+            </div>
+            {layer === 'localisation' ? (
+              <div className="legend cats">
+                {(['stage', 'pulled', 'echo'] as const).map((k) => (
+                  <span key={k}><span className="swatch" style={{ background: rgb(LOCALISATION_COLOURS[k]) }} aria-hidden="true" />{LOCALISATION_LABELS[k]}</span>
+                ))}
+              </div>
+            ) : layer !== 'none' && (
+              <div className="legend">
+                <span>{range.min} dB</span>
+                <span className="bar" style={{ background: gradientCss() }} aria-hidden="true" />
+                <span>{range.max} dB</span>
+              </div>
+            )}
+            <RoomView
+              project={project}
+              statuses={statuses}
+              grid={grid}
+              layer={layer}
+              range={range}
+              selection={selection}
+              probe={probe}
+              onSelect={setSelection}
+              onMove={move}
+              onProbe={setProbe}
+            />
+            <p className="hint legend-shapes">
+              Square: main speaker · triangle: delay speaker · circle: listener · cross: probe.
+              Map drawn at {project.settings.listeningHeightM} m, {project.settings.gridResolutionM} m cells,
+              reflections to order {project.settings.reflectionOrder}{project.settings.diffuse ? ' plus diffuse field' : ''}.
+            </p>
+          </div>
+          <div className="col right">
+            <ResultsPanel project={project} statuses={statuses} result={result} pointLabel={target?.label ?? 'a point'} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

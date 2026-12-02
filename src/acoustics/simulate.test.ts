@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { uniformRoom, totalSurfaceArea, meanAbsorption, meanScattering } from './room'
 import {
   DEFAULT_SIM_SETTINGS,
+  LOCALISATION_CODES,
   analysePoint,
   diffuseEnergyFactor,
   diffuseLevelDb,
@@ -145,5 +146,23 @@ describe('grid', () => {
     const near = g.totalDb[1 * g.cols + 5]
     const far = g.totalDb[19 * g.cols + 5]
     expect(near).toBeGreaterThan(far)
+  })
+})
+
+describe('fast grid path', () => {
+  it('gives the same numbers as the full point analysis', () => {
+    const room = uniformRoom(12, 18, 6, { absorption: 0.2, scattering: 0.2 })
+    const settings = { ...DEFAULT_SIM_SETTINGS, reflectionOrder: 2 }
+    const speakers = [
+      speaker({ id: 'm', position: { x: 3, y: 1, z: 4 }, azimuthDeg: 15, tiltDeg: 10, directivity: { coverageHorizontalDeg: 90, coverageVerticalDeg: 60 } }),
+      speaker({ id: 'd', role: 'delay', position: { x: 6, y: 9, z: 3 }, delayMs: 30, directivity: { coverageHorizontalDeg: 120, coverageVerticalDeg: 40 } }),
+    ]
+    const g = simulateGrid(room, speakers, settings, { resolutionM: 1, heightM: 1.5 })
+    const k = 13 * g.cols + 7
+    const r = analysePoint(prepareSpeakers(room, speakers, settings), { x: 7.5, y: 13.5, z: 1.5 }, settings)
+    expect(g.totalDb[k]).toBeCloseTo(r.totalDb, 3)
+    expect(g.directDb[k]).toBeCloseTo(r.directDb, 3)
+    expect(g.reflectionsDb[k]).toBeCloseTo(r.reflectionsDb, 3)
+    expect(LOCALISATION_CODES[g.localisation[k]]).toBe(r.localisation)
   })
 })

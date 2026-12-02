@@ -133,7 +133,7 @@ export function readProject(input: unknown): Project {
     widthM: Number(p.room.widthM) || base.room.widthM,
     lengthM: Number(p.room.lengthM) || base.room.lengthM,
     heightM: Number(p.room.heightM) || base.room.heightM,
-    surfaces: { ...base.room.surfaces, ...(p.room.surfaces ?? {}) },
+    surfaces: { ...base.room.surfaces, ...p.room.surfaces },
   }
   return {
     version: 1,
@@ -141,6 +141,6 @@ export function readProject(input: unknown): Project {
     room,
     speakers: p.speakers.map((s: Partial<PlacedSpeaker>) => ({ ...SPEAKER_FALLBACK, ...s }) as PlacedSpeaker),
     listeners: Array.isArray(p.listeners) ? (p.listeners as Listener[]) : [],
-    settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
+    settings: { ...DEFAULT_SETTINGS, ...p.settings },
   }
 }

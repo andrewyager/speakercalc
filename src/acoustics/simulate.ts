@@ -9,7 +9,6 @@
  */
 import {
   directivityQ,
-  offAxisAngles,
   offAxisAttenuationDb,
   type Aim,
   type DirectivitySpec,
@@ -98,6 +97,32 @@ export interface PreparedSpeaker {
   splOneMetreDb: number
   soundPowerDb: number
   diffuseDb: number
+  /** Speaker axes: forward, right and up unit vectors. */
+  basis: { f: Point3; r: Point3; u: Point3 }
+}
+
+function speakerBasis(aim: Aim): { f: Point3; r: Point3; u: Point3 } {
+  const a = (aim.azimuthDeg * Math.PI) / 180
+  const t = (aim.tiltDeg * Math.PI) / 180
+  return {
+    f: { x: Math.sin(a) * Math.cos(t), y: Math.cos(a) * Math.cos(t), z: -Math.sin(t) },
+    r: { x: Math.cos(a), y: -Math.sin(a), z: 0 },
+    u: { x: Math.sin(a) * Math.sin(t), y: Math.cos(a) * Math.sin(t), z: Math.cos(t) },
+  }
+}
+
+const RAD_TO_DEG = 180 / Math.PI
+
+/** Off-axis attenuation for a direction leaving the speaker, using precomputed axes. */
+function attenuationAlong(p: PreparedSpeaker, dx: number, dy: number, dz: number): number {
+  const { f, r, u } = p.basis
+  const fwd = dx * f.x + dy * f.y + dz * f.z
+  const side = dx * r.x + dy * r.y
+  const up = dx * u.x + dy * u.y + dz * u.z
+  if (fwd === 0 && side === 0 && up === 0) return 0
+  const h = Math.abs(Math.atan2(side, fwd)) * RAD_TO_DEG
+  const v = Math.abs(Math.atan2(up, Math.hypot(fwd, side))) * RAD_TO_DEG
+  return offAxisAttenuationDb(p.speaker.directivity, h, v)
 }
 
 /** Keep a point inside the room so the image-source maths holds. */
@@ -125,6 +150,7 @@ export function prepareSpeakers(room: Room, speakers: readonly SimSpeaker[], set
       splOneMetreDb,
       soundPowerDb,
       diffuseDb: settings.diffuse ? diffuseLevelDb(soundPowerDb, factor, surface) : -Infinity,
+      basis: speakerBasis(speaker),
     }
   })
 }
@@ -135,19 +161,15 @@ function imageArrival(p: PreparedSpeaker, image: ImageSource, point: Point3, set
   const pathM = distance3(image.position, point)
   // Direction from the image to the point, mirrored back into the room, gives
   // the direction the sound left the real speaker in.
-  const dir = {
-    x: (point.x - image.position.x) * (image.mirrored.x ? -1 : 1),
-    y: (point.y - image.position.y) * (image.mirrored.y ? -1 : 1),
-    z: (point.z - image.position.z) * (image.mirrored.z ? -1 : 1),
-  }
-  const angles = offAxisAngles(s.position, s, {
-    x: s.position.x + dir.x,
-    y: s.position.y + dir.y,
-    z: s.position.z + dir.z,
-  })
+  const att = attenuationAlong(
+    p,
+    (point.x - image.position.x) * (image.mirrored.x ? -1 : 1),
+    (point.y - image.position.y) * (image.mirrored.y ? -1 : 1),
+    (point.z - image.position.z) * (image.mirrored.z ? -1 : 1),
+  )
   const levelDb =
     splAtDistance(s.sensitivityDb, s.powerW, pathM) +
-    offAxisAttenuationDb(s.directivity, angles.horizontalDeg, angles.verticalDeg) +
+    att +
     (image.order > 0 ? 10 * Math.log10(image.energyFactor) : 0) -
     airLossDb(pathM, settings.airAbsorptionPerM)
   return {
@@ -302,19 +324,75 @@ export function simulateGrid(
   }
   const prepared = prepareSpeakers(room, speakers, settings)
   const z = clamp(options.heightM, 0, room.heightM)
+  const direct: Arrival[] = prepared.map((p) => ({
+    speakerId: p.speaker.id, role: p.speaker.role, order: 0, timeMs: 0, levelDb: -Infinity, pathM: 0,
+  }))
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const point = { x: Math.min((i + 0.5) * res, room.widthM), y: Math.min((j + 0.5) * res, room.lengthM), z }
-      const r = analysePoint(prepared, point, settings)
+      const r = quickLevels(prepared, point, settings, direct)
       const k = j * cols + i
       result.totalDb[k] = r.totalDb
       result.directDb[k] = r.directDb
       result.reflectionsDb[k] = r.reflectionsDb
       result.directToReverberantDb[k] = r.directToReverberantDb
-      result.localisation[k] = LOCALISATION_CODES.indexOf(r.localisation)
+      result.localisation[k] = LOCALISATION_CODES.indexOf(localise(direct, settings))
     }
   }
   return result
+}
+
+const toEnergy = (db: number) => (Number.isFinite(db) ? 10 ** (db / 10) : 0)
+const toDb = (e: number) => (e > 0 ? 10 * Math.log10(e) : -Infinity)
+
+/**
+ * The same sums as analysePoint without building the arrival list, for the
+ * map. Fills `direct` (one entry per speaker, reused) for localise().
+ */
+export function quickLevels(
+  prepared: readonly PreparedSpeaker[],
+  point: Point3,
+  settings: SimSettings,
+  direct: Arrival[],
+): { totalDb: number; directDb: number; reflectionsDb: number; directToReverberantDb: number } {
+  let eDirect = 0
+  let eRefl = 0
+  let eDiffuse = 0
+  const airK = 10 * Math.LOG10E * settings.airAbsorptionPerM
+  for (let n = 0; n < prepared.length; n++) {
+    const p = prepared[n]
+    const s = p.speaker
+    eDiffuse += toEnergy(p.diffuseDb)
+    for (const image of p.images) {
+      const dx = point.x - image.position.x
+      const dy = point.y - image.position.y
+      const dz = point.z - image.position.z
+      const pathM = Math.hypot(dx, dy, dz)
+      const att = attenuationAlong(
+        p,
+        image.mirrored.x ? -dx : dx,
+        image.mirrored.y ? -dy : dy,
+        image.mirrored.z ? -dz : dz,
+      )
+      const levelDb = splAtDistance(s.sensitivityDb, s.powerW, pathM) + att - airK * pathM
+      if (image.order === 0) {
+        eDirect += toEnergy(levelDb)
+        const a = direct[n]
+        a.levelDb = levelDb
+        a.pathM = pathM
+        a.timeMs = s.delayMs + travelTimeMs(pathM, settings.temperatureC)
+      } else {
+        eRefl += toEnergy(levelDb) * image.energyFactor
+      }
+    }
+  }
+  const rest = eRefl + eDiffuse
+  return {
+    totalDb: toDb(eDirect + rest),
+    directDb: toDb(eDirect),
+    reflectionsDb: toDb(eRefl),
+    directToReverberantDb: rest > 0 ? toDb(eDirect) - toDb(rest) : Infinity,
+  }
 }
 
 /** Statistics of finite values in a grid layer, for the legend and uniformity. */
