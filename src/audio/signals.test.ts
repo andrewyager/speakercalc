@@ -11,6 +11,17 @@ describe('test signals', () => {
     expect(peak).toBeLessThanOrEqual(0.95 + 1e-6)
   })
 
+  it('a clap is one hit: almost all its energy is in the first 15 ms', () => {
+    const sr = 48000
+    const s = generateSignal('claps', sr)
+    const energy = (from: number, to: number) => {
+      let e = 0
+      for (let i = Math.round(from * sr); i < Math.round(to * sr); i++) e += s[i] * s[i]
+      return e
+    }
+    expect(energy(0, 0.015) / energy(0, 0.25)).toBeGreaterThan(0.9)
+  })
+
   it('is the same every time', () => {
     expect(generateSignal('bursts', 8000)).toEqual(generateSignal('bursts', 8000))
   })

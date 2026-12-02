@@ -1,5 +1,6 @@
 import { haasAllowanceDb, plateauStartMs } from '../acoustics/precedence'
-import { precedenceSteps, type Arrival, type SimSettings } from '../acoustics/simulate'
+import { lateReflections, precedenceSteps, type Arrival, type SimSettings } from '../acoustics/simulate'
+import { bounceText } from './format'
 
 /**
  * What reaches one point in the first few tens of ms after the first strong
@@ -41,6 +42,7 @@ export function ArrivalTimeline({ arrivals, settings, nameOf }: {
   for (let t = 0; t <= span; t += span > 60 ? 20 : 10) ticks.push(t)
   const dbTicks = [top, top - 10, top - 20, top - 30, top - 40]
   const labelled = p.steps.filter((s) => s.outcome !== 'quiet' && s.lagMs <= span)
+  const late = lateReflections(audible, settings).filter((r) => r.lagMs <= span).slice(0, 4)
 
   return (
     <figure className="timeline">
@@ -63,7 +65,13 @@ export function ArrivalTimeline({ arrivals, settings, nameOf }: {
           <polyline points={curve.join(' ')} className="tl-allow" />
           <text x={x(W) - 4} y={y(ref + M) - 4} textAnchor="end" className="tl-note allow">most a delay speaker may be</text>
           {shown.filter((a) => a.order > 0).map((a, i) => (
-            <line key={`r${i}`} x1={x(a.timeMs - t0)} x2={x(a.timeMs - t0)} y1={y(bottom)} y2={y(a.levelDb)} className={`tl-refl ${a.role}`} />
+            <line key={`r${i}`} x1={x(a.timeMs - t0)} x2={x(a.timeMs - t0)} y1={y(bottom)} y2={y(a.levelDb)}
+              className={`tl-refl ${a.role}${late.some((r) => r.arrival === a) ? ' late' : ''}`} />
+          ))}
+          {late.map((r, i) => (
+            <text key={`l${i}`} x={x(r.lagMs) + 4} y={y(r.arrival.levelDb) - 3 - i * 11} className="tl-label o-echo">
+              {nameOf(r.arrival.speakerId)} off {bounceText(r.arrival.hits)} +{r.lagMs.toFixed(0)}
+            </text>
           ))}
           {shown.filter((a) => a.order === 0).map((a) => (
             <line key={a.speakerId} x1={x(a.timeMs - t0)} x2={x(a.timeMs - t0)} y1={y(bottom)} y2={y(a.levelDb)} className={`tl-direct ${a.role}`} />
@@ -77,7 +85,7 @@ export function ArrivalTimeline({ arrivals, settings, nameOf }: {
       </div>
       <figcaption className="hint">
         Tall bars: direct sound (<span className="c-main">main</span>, <span className="c-delay">delay</span>). Thin bars: reflections.
-        Shaded: echo window. Dashed line: the loudest main plus the precedence allowance; a delay speaker above it pulls the sound towards itself.
+        Shaded: echo window. Dashed line: the loudest main plus the precedence allowance; a delay speaker above it pulls the sound towards itself. Red labels: reflections strong and late enough to be heard as an echo.
       </figcaption>
     </figure>
   )

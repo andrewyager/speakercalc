@@ -9,7 +9,7 @@ export type SignalKind = 'clicks' | 'bursts' | 'drums' | 'claps'
 export const SIGNALS: { value: SignalKind; label: string }[] = [
   { value: 'clicks', label: 'Clicks (easiest to hear the jump)' },
   { value: 'bursts', label: 'Noise bursts' },
-  { value: 'claps', label: 'Hand claps' },
+  { value: 'claps', label: 'Hand claps (single, sharp)' },
   { value: 'drums', label: 'Drum loop' },
 ]
 
@@ -57,10 +57,13 @@ export function generateSignal(kind: SignalKind, sampleRate: number): Float32Arr
       burst(0.5, 25, 0.7, 8)
       break
     case 'claps':
+      // One clap: a cluster of sharp spikes within 1.5 ms, then a short noisy
+      // decay (about 5 ms). No second hit, so any doubling you hear is the room.
       for (const t of [0, 0.5]) {
-        burst(t, 3, 0.6, 1)
-        burst(t + 0.008, 3, 0.6, 1)
-        burst(t + 0.015, 60, 0.7, 14)
+        click(t)
+        click(t + 0.0006)
+        click(t + 0.0014)
+        burst(t, 30, 0.5, 5)
       }
       break
     case 'drums':

@@ -6,12 +6,13 @@
  */
 import type { Point3 } from '../acoustics/geometry'
 import { plateauStartMs } from '../acoustics/precedence'
-import { precedenceSteps, type Arrival, type PointResult, type SimSettings, type SimSpeaker } from '../acoustics/simulate'
+import { lateReflections, precedenceSteps, type Arrival, type PointResult, type SimSettings, type SimSpeaker } from '../acoustics/simulate'
 import { speedOfSound } from '../acoustics/sound'
 import { directWorking, energySumWorking } from '../acoustics/working'
 import type { SpeakerStatus } from '../model/project'
 import type { PlacedSpeaker, ProjectSettings } from '../model/types'
 import { LOCALISATION_LABELS } from './colour'
+import { bounceText } from './format'
 
 /** Fixed decimals, with a proper minus sign. */
 export const n = (v: number, dp = 1) => (Number.isFinite(v) ? v.toFixed(dp).replace('-', '−') : '—')
@@ -169,13 +170,49 @@ export function PointMaths({ simSpeakers, point, settings, result, muted, reflec
       ))}
       <h4>2. Where it seems to come from</h4>
       <PrecedenceMaths direct={result.arrivals.filter((a) => a.order === 0 && !muted?.has(a.speakerId))} settings={settings} nameOf={nameOf} />
-      <h4>3. How loud</h4>
+      <h4>3. Reflections heard as echoes</h4>
+      <LateMaths arrivals={result.arrivals.filter((a) => !muted?.has(a.speakerId) && (a.order === 0 || reflections))} settings={settings} nameOf={nameOf} />
+      <h4>4. How loud</h4>
       <p className="mono">
         Direct = 10 log₁₀({direct.terms.map(sci).join(' + ') || '0'}) = <b>{n(direct.totalDb)} dB</b><br />
         Reflections ({reflections ? `image sources to order ${settings.reflectionOrder}` : 'switched off'}) = <b>{n(refl.totalDb)} dB</b>;
         {' '}diffuse field{diffuse ? '' : ' (switched off)'} = <b>{n(diff.totalDb)} dB</b><br />
         Total = 10 log₁₀({parts.filter(Number.isFinite).map((v) => `10^(${n(v)}/10)`).join(' + ') || '0'}) = <b>{n(total.totalDb)} dB</b>
       </p>
+    </div>
+  )
+}
+
+/** Reflections strong and late enough to be heard as a separate sound, with the test written out. */
+export function LateMaths({ arrivals, settings, nameOf }: { arrivals: readonly Arrival[]; settings: SimSettings; nameOf: (id: string) => string }) {
+  const late = lateReflections(arrivals, settings)
+  const p = precedenceSteps(arrivals.filter((a) => a.order === 0), settings)
+  return (
+    <div className="maths">
+      <p className="mono">
+        A reflection is an echo risk when it is no more than {n(settings.significanceDb)} dB below the loudest direct sound
+        ({n(p.loudestDb)} dB) and arrives more than W = {n(p.windowMs)} ms after the first strong direct sound.
+        {late.length === 0 && <> None here.</>}
+      </p>
+      {late.length > 0 && (
+        <div className="table-wrap">
+          <table className="maths-table">
+            <thead><tr><th>Speaker</th><th>Off</th><th>Path</th><th>Gap</th><th>Level</th><th>vs loudest direct</th></tr></thead>
+            <tbody>
+              {late.slice(0, 8).map((r, i) => (
+                <tr key={i} className="o-echo">
+                  <td>{nameOf(r.arrival.speakerId)}</td>
+                  <td>{bounceText(r.arrival.hits)}</td>
+                  <td>{n(r.arrival.pathM, 2)} m</td>
+                  <td>{n(r.lagMs)} ms</td>
+                  <td>{n(r.arrival.levelDb)} dB</td>
+                  <td>{term(r.levelDiffDb)} dB</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

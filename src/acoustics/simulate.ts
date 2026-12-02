@@ -16,7 +16,7 @@ import {
 } from './directivity'
 import { clamp, distance3, type Point3 } from './geometry'
 import { imageSources, type ImageSource } from './imageSources'
-import { meanAbsorption, meanScattering, totalSurfaceArea, type Room } from './room'
+import { meanAbsorption, meanScattering, totalSurfaceArea, type Room, type SurfaceId } from './room'
 import { echoWindowMs, haasAllowanceDb, SUMMING_WINDOW_MS, type Programme } from './precedence'
 import { airLossDb, combineLevels, splAtDistance, splAtOneMetre, travelTimeMs } from './sound'
 
@@ -76,6 +76,8 @@ export interface Arrival {
   pathM: number
   /** Where the sound appears to come from: the speaker, or its mirror image for a reflection. */
   from?: Point3
+  /** Bounces off each surface, for reflections. */
+  hits?: Record<SurfaceId, number>
 }
 
 /** Sound power level: Lw = SPL(1 m, on axis) + 10 log10(4π / Q). */
@@ -185,6 +187,7 @@ function imageArrival(p: PreparedSpeaker, image: ImageSource, point: Point3, set
     levelDb,
     pathM,
     from: image.position,
+    hits: image.order > 0 ? image.hits : undefined,
   }
 }
 
@@ -276,6 +279,32 @@ export function precedenceSteps(direct: readonly Arrival[], settings: SimSetting
     return { ...base, verdict: 'pulled', reason: `A delay speaker is ${loud.levelDiffDb.toFixed(1)} dB louder than the mains at a ${loud.lagMs.toFixed(1)} ms lag, but the most allowed there is ${Number.isFinite(loud.allowanceDb) ? loud.allowanceDb.toFixed(1) : '0.0'} dB.` }
   }
   return { ...base, verdict: 'stage', reason: 'A main arrives first and every later strong arrival is inside the window and within its level allowance.' }
+}
+
+export interface LateReflection {
+  arrival: Arrival
+  /** After the first strong direct sound, ms. */
+  lagMs: number
+  /** Relative to the loudest direct sound, dB. */
+  levelDiffDb: number
+}
+
+/**
+ * Reflections likely to be heard as a separate echo: within `significanceDb`
+ * of the loudest direct sound and more than the echo window after the first
+ * strong direct sound (the same tests precedenceSteps applies to direct
+ * sound). Loudest first.
+ */
+export function lateReflections(arrivals: readonly Arrival[], settings: SimSettings): LateReflection[] {
+  const direct = arrivals.filter((a) => a.order === 0 && Number.isFinite(a.levelDb))
+  if (direct.length === 0) return []
+  const loudest = Math.max(...direct.map((a) => a.levelDb))
+  const first = Math.min(...direct.filter((a) => a.levelDb >= loudest - settings.significanceDb).map((a) => a.timeMs))
+  const W = echoWindowMs(settings)
+  return arrivals
+    .filter((a) => a.order > 0 && a.levelDb >= loudest - settings.significanceDb && a.timeMs - first > W)
+    .map((a) => ({ arrival: a, lagMs: a.timeMs - first, levelDiffDb: a.levelDb - loudest }))
+    .sort((a, b) => b.levelDiffDb - a.levelDiffDb)
 }
 
 export interface PerSpeakerResult {

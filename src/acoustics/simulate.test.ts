@@ -6,6 +6,7 @@ import {
   analysePoint,
   diffuseEnergyFactor,
   diffuseLevelDb,
+  lateReflections,
   localise,
   prepareSpeakers,
   simulateGrid,
@@ -135,6 +136,25 @@ describe('localisation', () => {
 
   it('is silent with nothing', () => {
     expect(localise([], s)).toBe('silent')
+  })
+})
+
+describe('late reflections', () => {
+  const s = { ...DEFAULT_SIM_SETTINGS, programme: 'transient' as const }
+  const a = (order: number, timeMs: number, levelDb: number): Arrival =>
+    ({ speakerId: 'm', role: 'main', order, timeMs, levelDb, pathM: 0 })
+
+  it('flags a strong reflection past the echo window, measured from the first strong direct sound', () => {
+    const r = lateReflections([a(0, 50, 90), a(1, 55, 85), a(1, 84, 84), a(1, 90, 70)], s)
+    expect(r).toHaveLength(1)
+    expect(r[0].lagMs).toBe(34)
+    expect(r[0].levelDiffDb).toBe(-6)
+  })
+
+  it('the speech window lets a 20 ms reflection through', () => {
+    const arr = [a(0, 50, 90), a(1, 70, 86)]
+    expect(lateReflections(arr, s)).toHaveLength(1)
+    expect(lateReflections(arr, { ...s, programme: 'speech' })).toHaveLength(0)
   })
 })
 

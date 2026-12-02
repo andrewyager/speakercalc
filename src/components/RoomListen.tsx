@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Headphones, Play, Sigma, Square, Upload, Volume2, VolumeX } from 'lucide-react'
 import type { Point } from '../acoustics/geometry'
 import { eyringRt60, sabineRt60 } from '../acoustics/room'
-import { analysePoint, localise, prepareSpeakers, type SimSpeaker } from '../acoustics/simulate'
+import { analysePoint, lateReflections, localise, prepareSpeakers, type SimSpeaker } from '../acoustics/simulate'
 import { combineLevels } from '../acoustics/sound'
 import { buildImpulseResponse, REFERENCE_DB } from '../audio/impulse'
 import { RoomPlayer } from '../audio/roomEngine'
@@ -14,7 +14,7 @@ import { DelayMaths, PointMaths } from './Maths'
 import { PrecedenceControls } from './PrecedenceControls'
 import { QUESTIONS } from './questions'
 import { LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './colour'
-import { fmtDb, fmtMs } from './format'
+import { bounceText, fmtDb, fmtMs } from './format'
 
 interface Props {
   project: Project
@@ -158,6 +158,9 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
   }
   const facingRad = (facing * Math.PI) / 180
   const nameOf = (id: string) => project.speakers.find((s) => s.id === id)?.name ?? id
+  const echoes = result && reflections
+    ? lateReflections(result.arrivals.filter((a) => !muted.has(a.speakerId)), settings)
+    : []
   const delaySpeakers = project.speakers.filter((s) => s.role === 'delay')
 
   return (
@@ -324,6 +327,16 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
                 {LOCALISATION_LABELS[heard.localisation]}
               </p>
               {heard.first && <p className="hint">First to reach you: {project.speakers.find((s) => s.id === heard.first.speakerId)?.name}.</p>}
+              {echoes.length > 0 && (
+                <>
+                  <p className="verdict"><span className="swatch" style={{ background: 'var(--danger)' }} aria-hidden="true" /> Echo from reflections</p>
+                  <ul className="echo-list">
+                    {echoes.slice(0, 4).map((r, i) => (
+                      <li key={i}>{nameOf(r.arrival.speakerId)} off the {bounceText(r.arrival.hits)}: {fmtMs(r.lagMs)} late, {fmtDb(-r.levelDiffDb)} down</li>
+                    ))}
+                  </ul>
+                </>
+              )}
               <table className="data">
                 <thead><tr><th>Speaker</th><th>Direct</th><th>Arrives</th><th>On</th></tr></thead>
                 <tbody>
