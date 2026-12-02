@@ -212,6 +212,9 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
               }} />
             <rect x={0} y={0} width={W} height={L} className="room-outline" pointerEvents="none" />
             <rect x={0} y={L} width={W} height={margin * 0.4} className="stage" pointerEvents="none" />
+            {result && project.speakers.filter((s) => !muted.has(s.id)).map((s) => (
+              <line key={s.id} x1={s.x} y1={Y(s.y)} x2={you.x} y2={Y(you.y)} className={`ray ${s.role}`} pointerEvents="none" />
+            ))}
             {project.speakers.map((s) => {
               const off = muted.has(s.id)
               const r = unit * 0.9
@@ -225,15 +228,18 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
                   {s.role === 'main'
                     ? <rect x={cx - r} y={cy - r} width={2 * r} height={2 * r} className="handle" />
                     : <polygon points={`${cx},${cy - r * 1.2} ${cx + r * 1.1},${cy + r * 0.8} ${cx - r * 1.1},${cy + r * 0.8}`} className="handle" />}
+                  {off && (
+                    <g className="mute-x" pointerEvents="none">
+                      <line x1={cx - r * 0.7} y1={cy - r * 0.7} x2={cx + r * 0.7} y2={cy + r * 0.7} />
+                      <line x1={cx - r * 0.7} y1={cy + r * 0.7} x2={cx + r * 0.7} y2={cy - r * 0.7} />
+                    </g>
+                  )}
                   <text x={cx + r * 1.5} y={cy} fontSize={unit} className="tag" pointerEvents="none">{s.name}{off ? ' (muted)' : ''}</text>
                 </g>
               )
             })}
             {project.listeners.map((l) => (
               <circle key={l.id} cx={l.x} cy={Y(l.y)} r={unit * 0.4} className="listener-ghost" pointerEvents="none" />
-            ))}
-            {result && project.speakers.filter((s) => !muted.has(s.id)).map((s) => (
-              <line key={s.id} x1={s.x} y1={Y(s.y)} x2={you.x} y2={Y(you.y)} className={`ray ${s.role}`} pointerEvents="none" />
             ))}
             <g className="you" pointerEvents="none">
               <circle cx={you.x} cy={Y(you.y)} r={unit * 1.1} />

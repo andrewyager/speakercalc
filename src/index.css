@@ -40,6 +40,9 @@ button {
 }
 button:hover { border-color: var(--accent); }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Inside a plan drawn in metres a CSS outline would be metres thick: highlight the shape instead. */
+svg [tabindex]:focus, svg [tabindex]:focus-visible { outline: none; }
+svg [tabindex]:focus-visible .handle { stroke: var(--accent); stroke-width: 0.3; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.primary { background: var(--accent); color: #04121d; border-color: var(--accent); font-weight: 600; }
 button.danger { color: var(--danger); }
@@ -365,8 +368,9 @@ h3.sub { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; col
 .listen-modes { align-self: flex-start; margin: 10px 10px 0; }
 .listen-plan { max-height: calc(100vh - 360px); }
 .listen-plan .speaker { cursor: pointer; }
-.listen-plan .speaker.muted .handle { fill: transparent; stroke: var(--muted); stroke-dasharray: 0.3 0.2; }
+.listen-plan .speaker.muted .handle { fill: var(--panel-2); stroke: var(--muted); stroke-width: 0.12; }
 .listen-plan .speaker.muted .tag { fill: var(--muted); }
+.listen-plan .mute-x { stroke: var(--danger); stroke-width: 0.22; stroke-linecap: round; }
 .listen-plan .ray { stroke-width: 0.06; stroke-dasharray: 0.4 0.3; opacity: 0.6; }
 .listen-plan .ray.main { stroke: var(--main); }
 .listen-plan .ray.delay { stroke: var(--delay); }

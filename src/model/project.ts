@@ -4,8 +4,8 @@ import { aimVector } from '../acoustics/directivity'
 import type { Point3 } from '../acoustics/geometry'
 import { echoWindowMs } from '../acoustics/precedence'
 import { directWorking } from '../acoustics/working'
-import { findMaterial } from '../acoustics/materials'
-import { SURFACE_IDS, type Room, type Surface, type SurfaceId } from '../acoustics/room'
+import { findMaterial, presetSurfaces, ROOM_PRESETS } from '../acoustics/materials'
+import type { Room, Surface } from '../acoustics/room'
 import { DEFAULT_SIM_SETTINGS, type SimSpeaker } from '../acoustics/simulate'
 import { driveMode, maxContinuousSplDb, onAxisLevelDb } from '../acoustics/rating'
 import type { Listener, PlacedSpeaker, Project, ProjectSettings, SpeakerModel } from './types'
@@ -27,18 +27,8 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   listeningHeightM: 1.6,
 }
 
-const DEFAULT_MATERIALS: Record<SurfaceId, string> = {
-  floor: 'audience-standing',
-  ceiling: 'plasterboard',
-  front: 'curtain',
-  back: 'brick',
-  left: 'plasterboard',
-  right: 'plasterboard',
-}
-
 export function defaultRoom(): Room {
-  const surfaces = Object.fromEntries(SURFACE_IDS.map((id) => [id, surfaceFromMaterial(DEFAULT_MATERIALS[id])]))
-  return { widthM: 24, lengthM: 40, heightM: 9, surfaces: surfaces as Record<SurfaceId, Surface> }
+  return { widthM: 24, lengthM: 40, heightM: 9, surfaces: presetSurfaces(ROOM_PRESETS[0]) }
 }
 
 let counter = 0

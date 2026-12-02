@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { matchPreset } from '../acoustics/materials'
 import { delayTimeMs } from '../acoustics/sound'
 import { simulateGrid } from '../acoustics/simulate'
 import { BUILT_IN_LIBRARY, REAL_LIBRARY } from './library'
@@ -79,5 +80,11 @@ describe('project', () => {
 
   it('rejects something that is not a project', () => {
     expect(() => readProject({ speakers: 3 })).toThrow(/project/)
+  })
+})
+
+describe('default room', () => {
+  it('is the event hall preset', () => {
+    expect(matchPreset(defaultProject().room.surfaces)?.id).toBe('event-hall')
   })
 })

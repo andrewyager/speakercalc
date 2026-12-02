@@ -3,6 +3,8 @@
  * coefficients. Rounded published values, for planning only. Every surface
  * in a project can be edited, so these are starting points, not truth.
  */
+import { SURFACE_IDS, type Surface, type SurfaceId } from './room'
+
 export interface Material {
   id: string
   name: string
@@ -25,8 +27,85 @@ export const MATERIALS: readonly Material[] = [
   { id: 'acoustic-tile', name: 'Acoustic ceiling tile', absorption: 0.7, scattering: 0.1 },
   { id: 'audience', name: 'Audience, seated', absorption: 0.8, scattering: 0.7 },
   { id: 'audience-standing', name: 'Audience, standing', absorption: 0.7, scattering: 0.6 },
+  { id: 'stone', name: 'Stone or marble', absorption: 0.02, scattering: 0.1 },
+  { id: 'metal-roof', name: 'Corrugated metal roof', absorption: 0.06, scattering: 0.3 },
+  { id: 'seats-empty', name: 'Upholstered seats, empty', absorption: 0.6, scattering: 0.6 },
+  { id: 'grass', name: 'Grass or soft ground', absorption: 0.3, scattering: 0.3 },
+  // Sound mostly passes through fabric; what leaves the room counts as absorbed.
+  { id: 'tent-fabric', name: 'Marquee fabric (sound passes through)', absorption: 0.6, scattering: 0.1 },
 ]
 
 export function findMaterial(id: string): Material | undefined {
   return MATERIALS.find((m) => m.id === id)
+}
+
+/** A room type: a material for each of the six surfaces. Starting points, not measurements. */
+export interface RoomPreset {
+  id: string
+  name: string
+  /** What it sounds like, for the picker. */
+  character: string
+  surfaces: Record<SurfaceId, string>
+}
+
+export const ROOM_PRESETS: readonly RoomPreset[] = [
+  {
+    id: 'event-hall', name: 'Event hall (default)', character: 'standing crowd, plaster and brick',
+    surfaces: { floor: 'audience-standing', ceiling: 'plasterboard', front: 'curtain', back: 'brick', left: 'plasterboard', right: 'plasterboard' },
+  },
+  {
+    id: 'school-hall', name: 'School hall, empty', character: 'hard and lively',
+    surfaces: { floor: 'timber-floor', ceiling: 'plasterboard', front: 'curtain', back: 'brick', left: 'brick', right: 'brick' },
+  },
+  {
+    id: 'gym', name: 'Gymnasium', character: 'very live, long echoes',
+    surfaces: { floor: 'timber-floor', ceiling: 'metal-roof', front: 'concrete', back: 'concrete', left: 'concrete', right: 'concrete' },
+  },
+  {
+    id: 'warehouse', name: 'Concrete warehouse', character: 'the hardest case',
+    surfaces: { floor: 'concrete', ceiling: 'metal-roof', front: 'concrete', back: 'concrete', left: 'concrete', right: 'concrete' },
+  },
+  {
+    id: 'church', name: 'Church or cathedral', character: 'stone, very long reverb',
+    surfaces: { floor: 'stone', ceiling: 'plywood', front: 'stone', back: 'stone', left: 'stone', right: 'stone' },
+  },
+  {
+    id: 'theatre', name: 'Theatre, full', character: 'controlled, seated audience',
+    surfaces: { floor: 'audience', ceiling: 'plasterboard', front: 'curtain', back: 'curtain', left: 'plywood', right: 'plywood' },
+  },
+  {
+    id: 'club', name: 'Club or bar', character: 'treated ceiling, hard walls',
+    surfaces: { floor: 'audience-standing', ceiling: 'acoustic-tile', front: 'plasterboard', back: 'curtain', left: 'plasterboard', right: 'plasterboard' },
+  },
+  {
+    id: 'treated', name: 'Treated room', character: 'dead: almost no reflections',
+    surfaces: { floor: 'carpet', ceiling: 'acoustic-tile', front: 'curtain', back: 'curtain', left: 'curtain', right: 'curtain' },
+  },
+  {
+    id: 'marquee', name: 'Marquee on grass', character: 'sound escapes through the walls',
+    surfaces: { floor: 'grass', ceiling: 'tent-fabric', front: 'tent-fabric', back: 'tent-fabric', left: 'tent-fabric', right: 'tent-fabric' },
+  },
+  {
+    id: 'outdoor', name: 'Outdoor stage', character: 'open air; only the ground and the stage shell reflect',
+    surfaces: { floor: 'grass', ceiling: 'open-air', front: 'plywood', back: 'open-air', left: 'open-air', right: 'open-air' },
+  },
+]
+
+/** The six surfaces for a preset. */
+export function presetSurfaces(preset: RoomPreset): Record<SurfaceId, Surface> {
+  const out = {} as Record<SurfaceId, Surface>
+  for (const id of SURFACE_IDS) {
+    const m = findMaterial(preset.surfaces[id])!
+    out[id] = { absorption: m.absorption, scattering: m.scattering, materialId: m.id }
+  }
+  return out
+}
+
+/** The preset a room's surfaces exactly match, if any. */
+export function matchPreset(surfaces: Record<SurfaceId, Surface>): RoomPreset | undefined {
+  return ROOM_PRESETS.find((p) => SURFACE_IDS.every((id) => {
+    const m = findMaterial(p.surfaces[id])!
+    const s = surfaces[id]
+    return s.materialId === m.id && s.absorption === m.absorption && s.scattering === m.scattering
+  }))
 }

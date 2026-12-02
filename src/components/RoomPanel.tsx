@@ -1,11 +1,13 @@
 import { RotateCcw } from 'lucide-react'
-import { MATERIALS } from '../acoustics/materials'
+import { MATERIALS, matchPreset, presetSurfaces, ROOM_PRESETS, type RoomPreset } from '../acoustics/materials'
 import { MAX_REFLECTION_ORDER } from '../acoustics/imageSources'
-import { SURFACE_IDS, type Room, type SurfaceId } from '../acoustics/room'
+import { sabineRt60, SURFACE_IDS, type Room, type SurfaceId } from '../acoustics/room'
 import { DEFAULT_SETTINGS, surfaceFromMaterial } from '../model/project'
 import type { ProjectSettings } from '../model/types'
 import { NumberField } from './fields'
 import { PrecedenceControls } from './PrecedenceControls'
+
+const WALLS: SurfaceId[] = ['front', 'back', 'left', 'right']
 
 const SURFACE_LABELS: Record<SurfaceId, string> = {
   floor: 'Floor', ceiling: 'Ceiling', front: 'Front (stage) wall', back: 'Back wall', left: 'Left wall', right: 'Right wall',
@@ -23,6 +25,11 @@ export function RoomPanel({ room, settings, onRoom, onSettings }: Props) {
   const setSurface = (id: SurfaceId, patch: Partial<Room['surfaces'][SurfaceId]>) =>
     onRoom({ ...room, surfaces: { ...room.surfaces, [id]: { ...room.surfaces[id], ...patch } } })
 
+  const preset = matchPreset(room.surfaces)
+  const rtFor = (p: RoomPreset) => sabineRt60({ ...room, surfaces: presetSurfaces(p) }, settings.airAbsorptionPerM)
+  const walls = WALLS.map((id) => room.surfaces[id].materialId)
+  const wallMaterial = walls.every((m) => m && m === walls[0]) ? walls[0] : undefined
+
   return (
     <section className="panel" aria-labelledby="room-h">
       <h2 id="room-h">Room</h2>
@@ -32,7 +39,33 @@ export function RoomPanel({ room, settings, onRoom, onSettings }: Props) {
         <NumberField label="Height (z)" unit="m" value={room.heightM} min={2} max={60} step={0.5} onChange={(v) => onRoom({ ...room, heightM: v })} />
       </div>
 
-      <details>
+      <label className="field"><span>Room type</span>
+        <select value={preset?.id ?? 'custom'} onChange={(e) => {
+          const p = ROOM_PRESETS.find((x) => x.id === e.target.value)
+          if (p) onRoom({ ...room, surfaces: presetSurfaces(p) })
+        }}>
+          <option value="custom" disabled>Custom surfaces</option>
+          {ROOM_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}: {p.character} (RT60 ≈ {rtFor(p).toFixed(1)} s)</option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">
+        Sets all six surfaces. RT60 is for this room size. Now: <strong>{sabineRt60(room, settings.airAbsorptionPerM).toFixed(2)} s</strong>
+        {preset ? '' : ' (custom surfaces)'}.
+      </p>
+      <label className="field"><span>All four walls</span>
+        <select value={wallMaterial ?? 'mixed'} onChange={(e) => {
+          if (e.target.value === 'mixed') return
+          const m = surfaceFromMaterial(e.target.value)
+          onRoom({ ...room, surfaces: { ...room.surfaces, front: m, back: { ...m }, left: { ...m }, right: { ...m } } })
+        }}>
+          <option value="mixed" disabled>Mixed (set each below)</option>
+          {MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.name} (α {m.absorption})</option>)}
+        </select>
+      </label>
+
+      <details open>
         <summary>Surfaces (absorption α, scattering s)</summary>
         <table className="surfaces">
           <thead>
