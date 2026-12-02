@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import { AudioLines, Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer, Upload, User } from 'lucide-react'
 import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
@@ -11,6 +11,7 @@ import { parseLibrary } from './speakers/validate'
 import { gradientCss, LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './components/colour'
 import { NumberField } from './components/fields'
 import { ListenersPanel } from './components/ListenersPanel'
+import { ListenView } from './components/ListenView'
 import { ResultsPanel } from './components/ResultsPanel'
 import { RoomPanel } from './components/RoomPanel'
 import { RoomView, type MapLayer, type Selection } from './components/RoomView'
@@ -51,7 +52,7 @@ function initialLibrary(): SpeakerModel[] {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<'planner' | 'library'>('planner')
+  const [tab, setTab] = useState<'planner' | 'library' | 'listen' | 'sheet'>('planner')
   const [project, setProject] = useState<Project>(initialProject)
   const [library, setLibrary] = useState<SpeakerModel[]>(initialLibrary)
   const [selection, setSelection] = useState<Selection>(null)
@@ -252,7 +253,10 @@ export default function App() {
             <LayoutGrid size={16} aria-hidden="true" /> Planner
           </button>
           <button type="button" className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}>
-            <Headphones size={16} aria-hidden="true" /> Speaker profiles
+            <AudioLines size={16} aria-hidden="true" /> Speaker profiles
+          </button>
+          <button type="button" className={tab === 'listen' ? 'active' : ''} onClick={() => setTab('listen')}>
+            <Headphones size={16} aria-hidden="true" /> Listen
           </button>
         </nav>
         {tab === 'planner' && (
@@ -279,6 +283,8 @@ export default function App() {
 
       {tab === 'library' ? (
         <SpeakerLibraryEditor library={library} onChange={setLibrary} usage={usage} />
+      ) : tab === 'listen' ? (
+        <ListenView project={project} listenerResults={listenerResults} />
       ) : (
         <div className="planner">
           <div className="col left">
