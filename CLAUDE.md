@@ -16,12 +16,20 @@ speaker profile creator builds and validates the speaker library.
 - `npm test` runs the tests once. `npm run test:watch` re-runs on save.
 - `npm run check` runs the type check, the linter and the tests. Run this
   before saying a task is finished.
+- `npm run serve` builds the app and serves it with the project API from one
+  Node process (default http://127.0.0.1:8787, `PORT`, `HOST`, `DATA_DIR`).
 
 ## Tech choices
 
 - React and TypeScript, built with Vite. Tests use Vitest.
-- No backend and no database. Everything runs in the browser. Projects and
-  the speaker library are kept in `localStorage` and can be exported as JSON.
+- All the maths runs in the browser. Projects and the speaker library are
+  kept in `localStorage` and can be exported as JSON.
+- A small project server in `server/` (plain Node `.mjs`, built-in modules
+  only, JSDoc-typed and type-checked) saves projects as JSON files in
+  `server-data/` (git-ignored). No database. Every save is a new version
+  holding the project and a simulation summary (`src/model/summary.ts`).
+  In development it runs inside the Vite dev server at `/api`. It has no
+  logins: run it only on a trusted network.
 - The room is drawn with SVG. The level map is painted to a canvas and
   placed inside the SVG as an image.
 - Icons come from `lucide-react`. No other icon library, no emoji as icons.

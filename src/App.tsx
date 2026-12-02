@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Box, Download, Map as MapIcon, FilePlus, Headphones, LayoutGrid, Plus, Printer, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import { AudioLines, Box, Cloud, Download, Map as MapIcon, FilePlus, Headphones, LayoutGrid, Plus, Printer, Speaker, Thermometer, Upload, User } from 'lucide-react'
 import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
@@ -14,6 +14,9 @@ import { ListenersPanel } from './components/ListenersPanel'
 import { ListenView } from './components/ListenView'
 import { WorkedSheet } from './components/WorkedSheet'
 import { View3D } from './components/View3D'
+import { ServerPanel } from './components/ServerPanel'
+import type { RemoteLink } from './model/remote'
+import { summarise } from './model/summary'
 import { ResultsPanel } from './components/ResultsPanel'
 import { RoomPanel } from './components/RoomPanel'
 import { RoomView, type MapLayer, type Selection } from './components/RoomView'
@@ -22,6 +25,7 @@ import { SpeakerLibraryEditor } from './components/SpeakerLibraryEditor'
 
 const PROJECT_KEY = 'speakerPlanner.project'
 const LIBRARY_KEY = 'speakerPlanner.library'
+const REMOTE_KEY = 'speakerPlanner.remote'
 
 const LAYERS: { value: MapLayer; label: string }[] = [
   { value: 'total', label: 'Total level' },
@@ -64,10 +68,13 @@ export default function App() {
   const [autoRange, setAutoRange] = useState(true)
   const [manualRange, setManualRange] = useState({ min: 70, max: 110 })
   const [error, setError] = useState<string | null>(null)
+  const [serverOpen, setServerOpen] = useState(false)
+  const [link, setLink] = useState<RemoteLink | null>(() => load<RemoteLink>(REMOTE_KEY) ?? null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => save(PROJECT_KEY, project), [project])
   useEffect(() => save(LIBRARY_KEY, { speakers: library }), [library])
+  useEffect(() => save(REMOTE_KEY, link), [link])
 
   const statuses = useMemo(() => speakerStatuses(project, library), [project, library])
   const simSpeakers = useMemo(() => toSimSpeakers(project, statuses), [project, statuses])
@@ -239,6 +246,7 @@ export default function App() {
   async function importProject(file: File) {
     try {
       setProject(readProject(JSON.parse(await file.text())))
+      setLink(null)
       setSelection(null)
       setProbe(null)
       setError(null)
@@ -280,14 +288,32 @@ export default function App() {
             </span>
             <button type="button" onClick={() => downloadJson(`${project.name || 'project'}.json`, project)}><Download size={14} aria-hidden="true" /> Save</button>
             <button type="button" onClick={() => fileRef.current?.click()}><Upload size={14} aria-hidden="true" /> Open</button>
-            <button type="button" className="ghost" onClick={() => { setProject(defaultProject()); setSelection(null); setProbe(null) }}>
+            <button type="button" className="ghost" onClick={() => { setProject(defaultProject()); setSelection(null); setProbe(null); setLink(null) }}>
               <FilePlus size={14} aria-hidden="true" /> New
             </button>
             <input ref={fileRef} type="file" accept=".json,application/json" hidden
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void importProject(f); e.target.value = '' }} />
           </div>
         )}
+        <button type="button" className="server-button" onClick={() => setServerOpen(true)} title="Save and open projects on the server">
+          <Cloud size={14} aria-hidden="true" /> Server{link ? ` · v${link.version}` : ''}
+        </button>
       </header>
+      {serverOpen && (
+        <ServerPanel
+          project={project}
+          library={library}
+          link={link}
+          summary={() => {
+            const st = grid ? gridStats(grid.totalDb) : null
+            return summarise(project, statuses, listenerResults, st ? { min: st.min, max: st.max } : null)
+          }}
+          onOpen={(p, l) => { setProject(p); setLink(l); setSelection(null); setProbe(null) }}
+          onLink={setLink}
+          onLibrary={setLibrary}
+          onClose={() => setServerOpen(false)}
+        />
+      )}
       {error && <p className="error banner" role="alert">{error} <button type="button" className="ghost" onClick={() => setError(null)}>Dismiss</button></p>}
 
       {tab === 'library' ? (

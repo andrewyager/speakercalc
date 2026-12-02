@@ -23,3 +23,6 @@ Thumbs.db
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Server-side project storage
+server-data/

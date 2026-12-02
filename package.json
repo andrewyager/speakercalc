@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "lint": "oxlint",
     "check": "npm run typecheck && npm run lint && npm test",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "serve": "vite build && node server/index.mjs",
+    "start": "node server/index.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.73.0",
