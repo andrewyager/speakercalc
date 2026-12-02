@@ -1,0 +1,334 @@
+/**
+ * The room simulator: what arrives at a point, how loud, and when.
+ * Levels in dB SPL, times in ms, distances in metres.
+ *
+ * Three parts add as energy:
+ *   direct       inverse square, off-axis attenuation, air absorption
+ *   reflections  image sources up to the chosen order
+ *   diffuse      what the image sources do not track (CLAUDE.md "Diffuse field")
+ */
+import {
+  directivityQ,
+  offAxisAngles,
+  offAxisAttenuationDb,
+  type Aim,
+  type DirectivitySpec,
+} from './directivity'
+import { clamp, distance3, type Point3 } from './geometry'
+import { imageSources, type ImageSource } from './imageSources'
+import { meanAbsorption, meanScattering, totalSurfaceArea, type Room } from './room'
+import { airLossDb, combineLevels, splAtDistance, splAtOneMetre, travelTimeMs } from './sound'
+
+export type SpeakerRole = 'main' | 'delay'
+
+export interface SimSpeaker extends Aim {
+  id: string
+  role: SpeakerRole
+  position: Point3
+  sensitivityDb: number
+  powerW: number
+  directivity: DirectivitySpec
+  /** Electronic delay applied to this speaker's signal. */
+  delayMs: number
+}
+
+export interface SimSettings {
+  temperatureC: number
+  /** 0 = direct sound only from the image sources. */
+  reflectionOrder: number
+  /** Intensity attenuation coefficient m, 1/m. */
+  airAbsorptionPerM: number
+  /** Include the diffuse reverberant field. */
+  diffuse: boolean
+  /** Arrivals within this window after the first fuse with it (precedence effect). */
+  precedenceWindowMs: number
+  /** Arrivals more than this far below the loudest direct sound are ignored for precedence. */
+  significanceDb: number
+}
+
+export const DEFAULT_SIM_SETTINGS: SimSettings = {
+  temperatureC: 20,
+  reflectionOrder: 2,
+  airAbsorptionPerM: 0.0012,
+  diffuse: true,
+  precedenceWindowMs: 30,
+  significanceDb: 10,
+}
+
+export interface Arrival {
+  speakerId: string
+  role: SpeakerRole
+  /** 0 for direct sound, otherwise the number of bounces. */
+  order: number
+  /** Time after the signal leaves the desk: electronic delay plus travel time. */
+  timeMs: number
+  levelDb: number
+  pathM: number
+}
+
+/** Sound power level: Lw = SPL(1 m, on axis) + 10 log10(4π / Q). */
+export function soundPowerLevelDb(splOneMetreDb: number, q: number): number {
+  return splOneMetreDb + 10 * Math.log10((4 * Math.PI) / q)
+}
+
+/**
+ * Share of energy left for the diffuse field, relative to the power:
+ * D = (1 − α)/α − Σ_{k=1..N} ((1 − α)(1 − s))^k. Never below 0.
+ */
+export function diffuseEnergyFactor(meanAlpha: number, meanScatter: number, reflectionOrder: number): number {
+  const alpha = clamp(meanAlpha, 0.01, 1)
+  if (alpha >= 1) return 0
+  const all = (1 - alpha) / alpha
+  const keep = (1 - alpha) * (1 - clamp(meanScatter, 0, 1))
+  let tracked = 0
+  for (let k = 1; k <= reflectionOrder; k++) tracked += keep ** k
+  return Math.max(0, all - tracked)
+}
+
+/** Diffuse level in dB: Lw + 10 log10(4D / S). −Infinity when nothing is left. */
+export function diffuseLevelDb(soundPowerDb: number, factor: number, surfaceAreaM2: number): number {
+  if (!(factor > 0) || !Number.isFinite(soundPowerDb)) return -Infinity
+  return soundPowerDb + 10 * Math.log10((4 * factor) / surfaceAreaM2)
+}
+
+/** A speaker with its image sources and diffuse level worked out once, ready for many points. */
+export interface PreparedSpeaker {
+  speaker: SimSpeaker
+  images: ImageSource[]
+  splOneMetreDb: number
+  soundPowerDb: number
+  diffuseDb: number
+}
+
+/** Keep a point inside the room so the image-source maths holds. */
+export function clampToRoom(room: Room, p: Point3): Point3 {
+  return {
+    x: clamp(p.x, 0, room.widthM),
+    y: clamp(p.y, 0, room.lengthM),
+    z: clamp(p.z, 0, room.heightM),
+  }
+}
+
+export function prepareSpeakers(room: Room, speakers: readonly SimSpeaker[], settings: SimSettings): PreparedSpeaker[] {
+  const alpha = meanAbsorption(room, settings.airAbsorptionPerM)
+  const scatter = meanScattering(room)
+  const surface = totalSurfaceArea(room)
+  const factor = diffuseEnergyFactor(alpha, scatter, settings.reflectionOrder)
+  return speakers.map((speaker) => {
+    const position = clampToRoom(room, speaker.position)
+    const splOneMetreDb = splAtOneMetre(speaker.sensitivityDb, speaker.powerW)
+    const q = directivityQ(speaker.directivity.coverageHorizontalDeg, speaker.directivity.coverageVerticalDeg)
+    const soundPowerDb = soundPowerLevelDb(splOneMetreDb, q)
+    return {
+      speaker: { ...speaker, position },
+      images: imageSources(room, position, settings.reflectionOrder),
+      splOneMetreDb,
+      soundPowerDb,
+      diffuseDb: settings.diffuse ? diffuseLevelDb(soundPowerDb, factor, surface) : -Infinity,
+    }
+  })
+}
+
+/** Level and timing of one image source at a point. */
+function imageArrival(p: PreparedSpeaker, image: ImageSource, point: Point3, settings: SimSettings): Arrival {
+  const s = p.speaker
+  const pathM = distance3(image.position, point)
+  // Direction from the image to the point, mirrored back into the room, gives
+  // the direction the sound left the real speaker in.
+  const dir = {
+    x: (point.x - image.position.x) * (image.mirrored.x ? -1 : 1),
+    y: (point.y - image.position.y) * (image.mirrored.y ? -1 : 1),
+    z: (point.z - image.position.z) * (image.mirrored.z ? -1 : 1),
+  }
+  const angles = offAxisAngles(s.position, s, {
+    x: s.position.x + dir.x,
+    y: s.position.y + dir.y,
+    z: s.position.z + dir.z,
+  })
+  const levelDb =
+    splAtDistance(s.sensitivityDb, s.powerW, pathM) +
+    offAxisAttenuationDb(s.directivity, angles.horizontalDeg, angles.verticalDeg) +
+    (image.order > 0 ? 10 * Math.log10(image.energyFactor) : 0) -
+    airLossDb(pathM, settings.airAbsorptionPerM)
+  return {
+    speakerId: s.id,
+    role: s.role,
+    order: image.order,
+    timeMs: s.delayMs + travelTimeMs(pathM, settings.temperatureC),
+    levelDb,
+    pathM,
+  }
+}
+
+/** Every direct and reflected arrival at a point, earliest first. */
+export function arrivalsAt(prepared: readonly PreparedSpeaker[], point: Point3, settings: SimSettings): Arrival[] {
+  const out: Arrival[] = []
+  for (const p of prepared) {
+    for (const image of p.images) out.push(imageArrival(p, image, point, settings))
+  }
+  return out.sort((a, b) => a.timeMs - b.timeMs)
+}
+
+/** Where the sound seems to come from at a point. */
+export type Localisation = 'stage' | 'pulled' | 'echo' | 'silent'
+
+/**
+ * Precedence verdict from the direct arrivals at a point (CLAUDE.md
+ * "Precedence and echo"):
+ *  - silent: nothing audible
+ *  - echo: a significant arrival comes more than the window after the first
+ *  - pulled: the first significant arrival is a delay speaker, or a delay
+ *    speaker is more than `significanceDb` louder than the best main
+ *  - stage: otherwise
+ */
+export function localise(direct: readonly Arrival[], settings: SimSettings): Localisation {
+  const audible = direct.filter((a) => Number.isFinite(a.levelDb))
+  if (audible.length === 0) return 'silent'
+  const loudest = Math.max(...audible.map((a) => a.levelDb))
+  const significant = audible
+    .filter((a) => a.levelDb >= loudest - settings.significanceDb)
+    .sort((a, b) => a.timeMs - b.timeMs)
+  const first = significant[0]
+  if (significant.some((a) => a.timeMs - first.timeMs > settings.precedenceWindowMs)) return 'echo'
+  const mains = audible.filter((a) => a.role === 'main')
+  if (mains.length === 0) return audible.every((a) => a.role === 'delay') ? 'pulled' : 'stage'
+  if (first.role !== 'main') return 'pulled'
+  const bestMain = Math.max(...mains.map((a) => a.levelDb))
+  if (audible.some((a) => a.role === 'delay' && a.levelDb - bestMain > settings.significanceDb)) return 'pulled'
+  return 'stage'
+}
+
+export interface PerSpeakerResult {
+  speakerId: string
+  directDb: number
+  reflectionsDb: number
+  diffuseDb: number
+  totalDb: number
+  arrivalMs: number
+}
+
+export interface PointResult {
+  point: Point3
+  arrivals: Arrival[]
+  perSpeaker: PerSpeakerResult[]
+  directDb: number
+  reflectionsDb: number
+  diffuseDb: number
+  totalDb: number
+  /** Direct to everything else, dB. Higher is clearer. */
+  directToReverberantDb: number
+  localisation: Localisation
+}
+
+/** Full breakdown at one point. */
+export function analysePoint(prepared: readonly PreparedSpeaker[], point: Point3, settings: SimSettings): PointResult {
+  const arrivals = arrivalsAt(prepared, point, settings)
+  const perSpeaker = prepared.map((p) => {
+    const mine = arrivals.filter((a) => a.speakerId === p.speaker.id)
+    const direct = mine.find((a) => a.order === 0)
+    const directDb = direct?.levelDb ?? -Infinity
+    const reflectionsDb = combineLevels(mine.filter((a) => a.order > 0).map((a) => a.levelDb))
+    return {
+      speakerId: p.speaker.id,
+      directDb,
+      reflectionsDb,
+      diffuseDb: p.diffuseDb,
+      totalDb: combineLevels([directDb, reflectionsDb, p.diffuseDb]),
+      arrivalMs: direct?.timeMs ?? NaN,
+    }
+  })
+  const directDb = combineLevels(perSpeaker.map((s) => s.directDb))
+  const reflectionsDb = combineLevels(perSpeaker.map((s) => s.reflectionsDb))
+  const diffuseDb = combineLevels(perSpeaker.map((s) => s.diffuseDb))
+  const totalDb = combineLevels([directDb, reflectionsDb, diffuseDb])
+  const rest = combineLevels([reflectionsDb, diffuseDb])
+  return {
+    point,
+    arrivals,
+    perSpeaker,
+    directDb,
+    reflectionsDb,
+    diffuseDb,
+    totalDb,
+    directToReverberantDb: Number.isFinite(rest) ? directDb - rest : Infinity,
+    localisation: localise(arrivals.filter((a) => a.order === 0), settings),
+  }
+}
+
+export interface GridOptions {
+  /** Cell size in metres. */
+  resolutionM: number
+  /** Listening plane height in metres. */
+  heightM: number
+}
+
+export const LOCALISATION_CODES: readonly Localisation[] = ['stage', 'pulled', 'echo', 'silent']
+
+export interface GridResult {
+  cols: number
+  rows: number
+  resolutionM: number
+  heightM: number
+  /** Row-major, row 0 at y = 0. Cell centre at ((i + 0.5)·res, (j + 0.5)·res). */
+  totalDb: Float32Array
+  directDb: Float32Array
+  reflectionsDb: Float32Array
+  directToReverberantDb: Float32Array
+  /** Index into LOCALISATION_CODES. */
+  localisation: Uint8Array
+}
+
+/** Simulate a grid of points across the listening plane. */
+export function simulateGrid(
+  room: Room,
+  speakers: readonly SimSpeaker[],
+  settings: SimSettings,
+  options: GridOptions,
+): GridResult {
+  const res = Math.max(0.05, options.resolutionM)
+  const cols = Math.max(1, Math.ceil(room.widthM / res))
+  const rows = Math.max(1, Math.ceil(room.lengthM / res))
+  const n = cols * rows
+  const result: GridResult = {
+    cols,
+    rows,
+    resolutionM: res,
+    heightM: options.heightM,
+    totalDb: new Float32Array(n),
+    directDb: new Float32Array(n),
+    reflectionsDb: new Float32Array(n),
+    directToReverberantDb: new Float32Array(n),
+    localisation: new Uint8Array(n),
+  }
+  const prepared = prepareSpeakers(room, speakers, settings)
+  const z = clamp(options.heightM, 0, room.heightM)
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const point = { x: Math.min((i + 0.5) * res, room.widthM), y: Math.min((j + 0.5) * res, room.lengthM), z }
+      const r = analysePoint(prepared, point, settings)
+      const k = j * cols + i
+      result.totalDb[k] = r.totalDb
+      result.directDb[k] = r.directDb
+      result.reflectionsDb[k] = r.reflectionsDb
+      result.directToReverberantDb[k] = r.directToReverberantDb
+      result.localisation[k] = LOCALISATION_CODES.indexOf(r.localisation)
+    }
+  }
+  return result
+}
+
+/** Statistics of finite values in a grid layer, for the legend and uniformity. */
+export function gridStats(values: Float32Array): { min: number; max: number; mean: number; spread: number } {
+  let min = Infinity
+  let max = -Infinity
+  let sum = 0
+  let count = 0
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue
+    min = Math.min(min, v)
+    max = Math.max(max, v)
+    sum += v
+    count++
+  }
+  return { min, max, mean: count ? sum / count : NaN, spread: count ? max - min : NaN }
+}
