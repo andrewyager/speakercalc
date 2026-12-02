@@ -1,145 +1,144 @@
 # CLAUDE.md
 
-<!--
-This file is read by the AI at the start of every session. Whatever is in
-here, it will follow. Whatever is missing, it will guess.
-
-Right now it is an outline. Each section has questions. Answer them in
-your own words, then delete the questions. Aim for about one page: short,
-specific instructions work better than long ones.
-
-Sections marked DONE are facts about this repository and are filled in.
--->
-
 ## What we are building
 
-<!--
-Two or three sentences. What does the tool do? Who uses it? What do they
-walk away with at the end?
--->
+Speaker Planner: a browser tool for audio crews planning main and delay
+speakers in a rectangular room. You enter the room size (width, length,
+height) and surface materials, place speakers and listener positions, and
+the simulator shows the predicted level across the room (direct sound,
+early reflections and the diffuse reverberant field), the delay time for
+each delay speaker, and an arrival-time picture at any point. A separate
+speaker profile creator builds and validates the speaker library.
 
-TODO
-
-## Commands (DONE)
+## Commands
 
 - `npm run dev` starts the app locally.
 - `npm test` runs the tests once. `npm run test:watch` re-runs on save.
 - `npm run check` runs the type check, the linter and the tests. Run this
   before saying a task is finished.
 
-## Tech choices (DONE)
+## Tech choices
 
 - React and TypeScript, built with Vite. Tests use Vitest.
-- No backend and no database. Everything runs in the browser.
-- The room is drawn with SVG.
-- The PDF comes from the browser's print dialog and a print stylesheet.
-- Icons come from `lucide-react`. Do not add another icon library, and
-  do not use emoji as icons.
+- No backend and no database. Everything runs in the browser. Projects and
+  the speaker library are kept in `localStorage` and can be exported as JSON.
+- The room is drawn with SVG. The level map is painted to a canvas and
+  placed inside the SVG as an image.
+- Icons come from `lucide-react`. No other icon library, no emoji as icons.
 - Ask before adding any new dependency.
 
 ## Where code goes
 
-<!--
-The scaffold keeps all the maths in src/acoustics as pure functions:
-numbers in, numbers out, no React.
-
-- Why is that worth making a rule? What goes wrong if the maths ends up
-  inside the screen components?
-- Write the rule as an instruction the AI cannot misread.
-- Where should screen components live? Where does speaker data live?
--->
-
-TODO
+- **All maths lives in `src/acoustics/` as pure functions: numbers in,
+  numbers out. No React, no DOM, no `localStorage` in that folder.** Every
+  file there has a `.test.ts` beside it. If a component needs a number,
+  it calls a function from `src/acoustics/`; it never does acoustics
+  itself. This keeps every formula testable against hand calculations and
+  stops the same formula being written twice, slightly differently.
+- Data types for speakers, rooms and projects: `src/model/`.
+- Speaker file parsing and validation (pure, tested): `src/speakers/`.
+- Screen components: `src/components/`. `src/App.tsx` wires them together.
+- Example speaker data: `data/`. The app ships with the same models built in.
 
 ## Units and conventions
 
-<!--
-The AI will mix units if you let it.
-
-- What unit for distance? For time? For level? For power? For temperature?
-- Where is the room's origin (0, 0), and which way do x and y run?
-- How many decimal places do we show on screen for dB, ms, metres, watts?
-- Australian or American spelling in the interface?
--->
-
-TODO
+- Distance metres (m), time milliseconds (ms) except reverberation time in
+  seconds (s), level dB SPL, power watts (W), temperature °C, angles degrees.
+- Origin (0, 0, 0) is the bottom-left corner of the room at floor level,
+  viewed from above. x runs across the room (width), y runs along it
+  (length, away from the stage), z runs up. The stage is at y = 0.
+- Speaker aim: azimuth 0° points along +y (down the room), positive
+  turns towards +x. Tilt is degrees downwards from horizontal.
+- On screen: dB to 1 decimal place, ms to 1 decimal, metres to 1 decimal
+  (2 for coordinates in forms), watts to whole numbers, RT60 to 2 decimals.
+- Australian spelling in the interface ("metres", "colour").
 
 ## The acoustics rules
 
-<!--
-The most important section. If the formulas are not written here, the AI
-will pick its own, and they will look convincing.
-
-For each one, write the formula and one line on what it means. Use
-docs/acoustics.md and your hand calculations.
-
-- Speed of sound. Which formula or value are we using? Pick one.
-- SPL at a distance from one speaker.
-- Combining the level from several speakers.
-- Delay time for a speaker, including the precedence offset. What is our
-  default offset in ms?
-- Amplifier power for a target SPL. Do we add headroom? How much?
-- What should happen at 0 m, or with 0 W?
--->
-
-TODO
+- **Speed of sound:** `c = 331.3 + 0.606 × T` (m/s, T in °C). Default 20 °C.
+- **SPL from one speaker:** `SPL = sensitivity + 10·log10(P) − 20·log10(d)`
+  plus the off-axis attenuation (below). Distances under 0.1 m are treated
+  as 0.1 m. 0 W (or less) gives −Infinity, meaning silent.
+- **Combining:** energy sum, `10·log10(Σ 10^(Li/10))`. −Infinity terms are
+  ignored; an empty list is −Infinity. We never add coherently (no +6 dB).
+- **Delay time:** `delay = (d_main − d_delay) / c × 1000 + offset`, both
+  distances 3D to the same reference point, d_main to the nearest main
+  speaker. Default reference is the delay speaker's own position
+  (d_delay = 0); a listener can be chosen instead. Default offset 15 ms,
+  set once for the project. Never negative: clamp at 0.
+- **Amplifier power for a target:**
+  `P = 10^((target + headroom − sensitivity + 20·log10(d)) / 10)`.
+  Default headroom 10 dB. "Twice as loud" means +10 dB.
+- **Directivity:** if a speaker model has measured polar data, interpolate
+  it linearly (horizontal and vertical attenuations add). Otherwise use the
+  coverage angles: `att = −6 × (θ / (coverage/2))²` per plane, so the
+  coverage edge is −6 dB, floored at the model's rear rejection (default
+  −25 dB). Q comes from `Q = 180 / asin(sin(H/2)·sin(V/2))`, DI = 10·log10(Q).
+- **Early reflections:** image-source method for the rectangular room, up
+  to a set order (default 2, max 4). Each bounce multiplies energy by
+  `(1 − α)(1 − s)` for that surface (α absorption, s scattering). The image
+  uses the speaker's directivity towards the image direction.
+- **Diffuse field:** sound power `Lw = SPL1m(on axis) + 10·log10(4π/Q)`.
+  Energy not tracked specularly goes to the diffuse field:
+  `D = (1−ᾱ)/ᾱ − Σ_{k=1..N} ((1−ᾱ)(1−s̄))^k`, `Ldiffuse = Lw + 10·log10(4D/S)`.
+  With N = 0 this is the Hopkins–Stryker reverberant level. ᾱ and s̄ are
+  area-weighted; ᾱ includes air absorption as `4mV/S`; ᾱ is clamped to
+  [0.01, 1].
+- **Air absorption:** `m` (1/m, intensity), default 0.0012 (about 1 kHz,
+  20 °C, 50 % RH). Adds `10·log10(e)·m·d` dB loss on every path.
+- **RT60:** Sabine `0.161·V / (Sᾱ + 4mV)`; Eyring shown alongside.
+- **Precedence and echo:** at a point the image sits with the earliest
+  significant arrival. "Image at stage" if the first arrival within 10 dB of
+  the loudest direct sound is from a main speaker, or a delay speaker
+  arrives 0–30 ms after the main and no more than 10 dB louder. Echo risk
+  when a direct arrival is more than 50 ms after the first and within 10 dB
+  of it. These thresholds are project settings.
 
 ## Assumptions and what is out of scope
 
-<!--
-Every model simplifies. List what ours ignores, so the AI does not try to
-build it and so the printed sheet can be honest about it.
-
-- Do we model walls reflecting sound? Reverb?
-- Do speakers radiate equally in all directions, or do we use coverage
-  angles?
-- Is the room always a rectangle?
-- Is height included, or is it a flat top-down view?
-- What should the AI say if asked to build something on this list?
--->
-
-TODO
+- Single broadband level (about 1 kHz). No per-frequency bands, no
+  interference/comb filtering, no phase. Levels add as energy.
+- The room is always a rectangular box. Surfaces are flat; scattering is a
+  statistical number, not geometry. No balconies, columns or audience
+  shadowing. "Open air" is a surface with α = 1.
+- Material and scattering values are typical published mid-frequency
+  figures and are editable per surface; they are not measurements.
+- No subwoofers, no power compression, no amplifier clipping model; we only
+  warn when power exceeds the model's continuous rating or the predicted
+  1 m level exceeds max SPL.
+- If asked to build something on this list, say it is out of scope here
+  and ask before doing it.
 
 ## Speaker data
 
-<!--
-- What fields does a speaker model have? Look at
-  data/speakers.example.json and decide whether to keep, change or add.
-- A model (from the library) and a placed speaker (in the room) are
-  different things. What does each one store? Each placed speaker picks
-  its own model and power.
-- What happens when an imported file is missing a field or has a silly
-  value, such as a sensitivity of 900 dB?
--->
-
-TODO
+- A **speaker model** (library): `id`, `manufacturer`, `model`,
+  `description`, `sensitivityDb` (1 W/1 m), `powerContinuousW`, `maxSplDb`,
+  `impedanceOhms`, `coverageHorizontalDeg`, `coverageVerticalDeg`, optional
+  `rearRejectionDb`, optional `polar: { horizontal: [{angleDeg, db}],
+  vertical: [...] }` (dB relative to on-axis, 0 to 180°, symmetric).
+- A **placed speaker** (room): `id`, `name`, `modelId`, `role` (main or
+  delay), `powerW`, `x`, `y`, `z`, `azimuthDeg`, `tiltDeg`, and for delays
+  `delayReference` (`self` or a listener id) and optional manual delay.
+- Imports are validated in `src/speakers/`. Each bad field is reported by
+  speaker and field name; bad speakers are skipped, good ones load. Limits:
+  sensitivity 70–130 dB, power 1–50 000 W, max SPL 80–160 dB, coverage
+  5–360°, impedance 1–100 Ω. A broken file never crashes the app.
 
 ## How we work
 
-<!--
-Tell the AI how you want it to behave.
-
-- Should it write code straight away, or show a plan first?
-- How big should one change be?
-- The AI writes the tests, but you own the test data in
-  src/acoustics/hand-calculations.json. Write that as a rule. Is the AI
-  allowed to edit that file? To type an expected number straight into a
-  test?
-- What should it do when a test fails: change the code, or the data?
-- What should it do when it thinks one of your numbers is wrong?
-- If it wants a test case that is not in the file, what happens first?
-- What should it do when it is unsure about the physics?
-- When should it stop and ask you a question?
--->
-
-TODO
+- Small, pure functions first, with tests, then the screen.
+- `src/acoustics/hand-calculations.json` is the test data. Every expected
+  number in a test is read from that file, never typed into the test.
+  Do not change existing numbers in it. If a test fails, fix the code. If
+  you think a number is wrong, say so and stop; a person decides.
+- New cases may be proposed, but only added once a person agrees.
+- When unsure about the physics, say so and cite the formula used; do not
+  invent constants. Put any new constant in this file.
 
 ## Definition of done
 
-<!--
-A checklist the AI must meet before it tells you something is finished.
-Think about: tests, `npm run check`, whether you have seen it working in
-the browser, and whether the change matches the current milestone only.
--->
-
-TODO
+- `npm run check` passes.
+- New maths has tests reading from `hand-calculations.json` or stating a
+  rule (for example "6 dB per doubling of distance").
+- The feature has been seen working in `npm run dev`.
+- Commit with a message that starts with a verb.
