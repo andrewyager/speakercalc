@@ -1,0 +1,71 @@
+/** Data shapes for the app. Units as in CLAUDE.md. */
+import type { PolarData } from '../acoustics/directivity'
+import type { Room } from '../acoustics/room'
+import type { SimSettings, SpeakerRole } from '../acoustics/simulate'
+
+/** A speaker model in the library: what the spec sheet says. */
+export interface SpeakerModel {
+  id: string
+  manufacturer: string
+  model: string
+  description?: string
+  /** dB SPL at 1 W / 1 m. */
+  sensitivityDb: number
+  powerContinuousW: number
+  maxSplDb: number
+  impedanceOhms: number
+  coverageHorizontalDeg: number
+  coverageVerticalDeg: number
+  /** Lowest level relative to on axis, dB (negative). Default −25. */
+  rearRejectionDb?: number
+  /** Measured off-axis response, dB relative to on axis. */
+  polar?: PolarData
+}
+
+/** A speaker placed in the room. */
+export interface PlacedSpeaker {
+  id: string
+  name: string
+  modelId: string
+  role: SpeakerRole
+  powerW: number
+  x: number
+  y: number
+  z: number
+  azimuthDeg: number
+  tiltDeg: number
+  /** Where a delay speaker is time-aligned: 'self' or a listener id. */
+  delayReference: string
+  /** Overrides the calculated delay when set. */
+  manualDelayMs: number | null
+}
+
+export interface Listener {
+  id: string
+  name: string
+  x: number
+  y: number
+  /** Ear height. */
+  z: number
+}
+
+export interface ProjectSettings extends SimSettings {
+  /** Precedence offset added to every delay speaker. */
+  offsetMs: number
+  /** Headroom added when working out amplifier power. */
+  headroomDb: number
+  /** Level the system is designed to deliver. */
+  targetSplDb: number
+  gridResolutionM: number
+  /** Height of the listening plane the map is drawn at. */
+  listeningHeightM: number
+}
+
+export interface Project {
+  version: 1
+  name: string
+  room: Room
+  speakers: PlacedSpeaker[]
+  listeners: Listener[]
+  settings: ProjectSettings
+}
