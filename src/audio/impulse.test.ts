@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { presetSurfaces, ROOM_PRESETS } from '../acoustics/materials'
+import type { Room } from '../acoustics/room'
 import type { Arrival } from '../acoustics/simulate'
 import { buildImpulseResponse, earGains, energyOf, interauralDelayMs, relativeAzimuthDeg, REFERENCE_DB } from './impulse'
 
@@ -83,5 +85,38 @@ describe('impulse response', () => {
     const ir = buildImpulseResponse({ ...base, sampleRate: sr, arrivals: [], diffuse: [{ speakerId: 'a', levelDb: REFERENCE_DB, startMs: 0 }], rt60S: rt })
     const window = (fromS: number) => energyOf(ir.left.slice(Math.round((0.005 + fromS) * sr), Math.round((0.005 + fromS + 0.02) * sr)))
     expect(10 * Math.log10(window(rt) / window(0.02))).toBeCloseTo(-60 * ((rt - 0.02) / rt), -1)
+  })
+
+  describe('octave bands', () => {
+    const flat = { absorption: 0.3, scattering: 0 }
+    const plainRoom: Room = { widthM: 20, lengthM: 30, heightM: 8, surfaces: { floor: flat, ceiling: flat, front: flat, back: flat, left: flat, right: flat } }
+    const treated: Room = { ...plainRoom, surfaces: presetSurfaces(ROOM_PRESETS.find((p) => p.id === 'treated')!) }
+    /** Share of energy above roughly 3 kHz, from the first difference. */
+    const brightness = (b: Float32Array) => {
+      let d = 0
+      for (let i = 1; i < b.length; i++) d += (b[i] - b[i - 1]) ** 2
+      return d / energyOf(b)
+    }
+    const refl = [arrival({}), arrival({ order: 1, timeMs: 80, pathM: 40, levelDb: REFERENCE_DB - 6, hits: { floor: 0, ceiling: 0, front: 0, back: 1, left: 0, right: 0 } })]
+
+    it('flat surfaces, no scattering and no air give back the same energy as the flat model', () => {
+      const one = buildImpulseResponse({ ...base, arrivals: refl, smoothReflections: false })
+      const seven = buildImpulseResponse({ ...base, arrivals: refl, smoothReflections: false, bands: { room: plainRoom, airAbsorptionPerM: 0, reflectionOrder: 2 } })
+      expect(energyOf(seven.left, seven.right) / energyOf(one.left, one.right)).toBeCloseTo(1, 2)
+    })
+
+    it('a reflection off curtains comes back duller than the direct sound', () => {
+      const ir = buildImpulseResponse({ ...base, arrivals: refl, smoothReflections: false, bands: { room: treated, airAbsorptionPerM: 0.0012, reflectionOrder: 2 } })
+      const at = (ms: number) => Math.round(((ms - ir.startMs) / 1000) * base.sampleRate)
+      const direct = ir.left.slice(0, at(70))
+      const bounce = ir.left.slice(at(70), at(120))
+      expect(brightness(bounce)).toBeLessThan(brightness(direct) * 0.8)
+    })
+
+    it('builds a long tail fast enough to rebuild while you walk around', () => {
+      const t = performance.now()
+      buildImpulseResponse({ ...base, arrivals: refl, rt60S: 3, diffuse: [{ speakerId: 'a', levelDb: REFERENCE_DB - 10, startMs: 50 }], bands: { room: { ...plainRoom }, airAbsorptionPerM: 0.0012, reflectionOrder: 2 } })
+      expect(performance.now() - t).toBeLessThan(1500)
+    })
   })
 })

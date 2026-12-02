@@ -146,6 +146,16 @@ speaker profile creator builds and validates the speaker library.
 
 - Single broadband level (about 1 kHz). No per-frequency bands, no
   interference/comb filtering, no phase. Levels add as energy.
+  **Exception, agreed by the supervisor:** the listening demo's playback
+  (not the planner) can use seven octave bands, 125 Hz to 8 kHz
+  (`src/acoustics/bands.ts`, `src/audio/filters.ts`). Each material has
+  typical published band absorption whose 1 kHz value is its broadband
+  value; an edited surface keeps the material's shape scaled to its new
+  1 kHz value. Scattering rises with frequency by a generic factor
+  (0.3, 0.5, 0.7, 1, 1.3, 1.6, 2 × the 1 kHz value, max 0.95). Air
+  absorption per band follows ISO 9613-1 at 20 °C, 70 % RH, scaled so 1 kHz
+  equals the project's m. At 1 kHz the playback equals the planner.
+  These band figures need a human check.
 - The room is always a rectangular box. Surfaces are flat; scattering is a
   statistical number, not geometry. No balconies, columns or audience
   shadowing. "Open air" is a surface with α = 1.

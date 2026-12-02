@@ -36,6 +36,7 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
   const [reflections, setReflections] = useState(true)
   const [diffuse, setDiffuse] = useState(true)
   const [smooth, setSmooth] = useState(true)
+  const [toneBands, setToneBands] = useState(true)
   const [showMaths, setShowMaths] = useState(false)
   const [sound, setSound] = useState<SignalKind | 'file'>('claps')
   const [file, setFile] = useState<{ name: string; buffer: AudioBuffer } | null>(null)
@@ -84,12 +85,14 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
         muted,
         reflections,
         smoothReflections: smooth,
+        // Octave bands take a few hundred ms: use the flat version while dragging, then refine on release.
+        bands: toneBands && !dragging ? { room, airAbsorptionPerM: settings.airAbsorptionPerM, reflectionOrder: settings.reflectionOrder } : undefined,
         diffuseField: diffuse,
       })
       p.setImpulse(ir.left, ir.right)
     }, dragging ? 120 : 30)
     return () => window.clearTimeout(id)
-  }, [result, rt60, point, facing, muted, reflections, smooth, diffuse, playing, dragging])
+  }, [result, rt60, point, facing, muted, reflections, smooth, toneBands, room, settings.airAbsorptionPerM, settings.reflectionOrder, diffuse, playing, dragging])
 
   useEffect(() => player.current?.setVolume(volume), [volume, playing])
   useEffect(() => () => player.current?.close(), [])
@@ -272,6 +275,7 @@ export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props
         <div className="actions">
           <label className="check"><input type="checkbox" checked={reflections} onChange={(e) => setReflections(e.target.checked)} /> Early reflections</label>
           <label className="check" title="Spread each reflection over a few ms, as real surfaces and audiences do. Same energy."><input type="checkbox" checked={smooth} disabled={!reflections} onChange={(e) => setSmooth(e.target.checked)} /> Smooth reflections</label>
+          <label className="check" title="Seven octave bands: soft surfaces and the air take the treble out of reflections, and the reverb dies away at each band's own rate. The planner's numbers stay at 1 kHz."><input type="checkbox" checked={toneBands} onChange={(e) => setToneBands(e.target.checked)} /> Real-room tone (octave bands)</label>
           <label className="check"><input type="checkbox" checked={diffuse} onChange={(e) => setDiffuse(e.target.checked)} /> Reverb (diffuse field, RT60 {rt60.toFixed(2)} s)</label>
           <button type="button" className="ghost" onClick={() => setMuted(new Set())}>Unmute all</button>
         </div>
