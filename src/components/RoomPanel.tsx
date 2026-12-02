@@ -5,6 +5,7 @@ import { SURFACE_IDS, type Room, type SurfaceId } from '../acoustics/room'
 import { DEFAULT_SETTINGS, surfaceFromMaterial } from '../model/project'
 import type { ProjectSettings } from '../model/types'
 import { NumberField } from './fields'
+import { PrecedenceControls } from './PrecedenceControls'
 
 const SURFACE_LABELS: Record<SurfaceId, string> = {
   floor: 'Floor', ceiling: 'Ceiling', front: 'Front (stage) wall', back: 'Back wall', left: 'Left wall', right: 'Right wall',
@@ -79,8 +80,6 @@ export function RoomPanel({ room, settings, onRoom, onSettings }: Props) {
         <summary>Simulation</summary>
         <div className="row2">
           <NumberField label="Air temperature" unit="°C" value={settings.temperatureC} min={-20} max={50} step={1} onChange={(v) => set('temperatureC', v)} />
-          <NumberField label="Precedence offset" unit="ms" value={settings.offsetMs} min={0} max={50} step={1} onChange={(v) => set('offsetMs', v)}
-            title="Added to every delay so the delay speaker arrives just after the stage sound" />
           <NumberField label="Reflection order" value={settings.reflectionOrder} min={0} max={MAX_REFLECTION_ORDER} step={1}
             onChange={(v) => set('reflectionOrder', Math.round(v))} title="Number of bounces tracked as discrete reflections" />
           <NumberField label="Listening height" unit="m" value={settings.listeningHeightM} min={0} max={room.heightM} step={0.1} onChange={(v) => set('listeningHeightM', v)} />
@@ -88,10 +87,9 @@ export function RoomPanel({ room, settings, onRoom, onSettings }: Props) {
           <NumberField label="Air absorption m" unit="1/m" value={settings.airAbsorptionPerM} min={0} max={0.05} step={0.0001} onChange={(v) => set('airAbsorptionPerM', v)} />
           <NumberField label="Target level" unit="dB" value={settings.targetSplDb} min={50} max={130} step={1} onChange={(v) => set('targetSplDb', v)} />
           <NumberField label="Headroom" unit="dB" value={settings.headroomDb} min={0} max={30} step={1} onChange={(v) => set('headroomDb', v)} />
-          <NumberField label="Precedence window" unit="ms" value={settings.precedenceWindowMs} min={1} max={100} step={1} onChange={(v) => set('precedenceWindowMs', v)} />
-          <NumberField label="Significance" unit="dB" value={settings.significanceDb} min={1} max={30} step={1} onChange={(v) => set('significanceDb', v)}
-            title="Arrivals further than this below the loudest are ignored for precedence" />
         </div>
+        <h3 className="sub">Precedence and delays</h3>
+        <PrecedenceControls settings={settings} onSettings={onSettings} />
         <label className="check">
           <input type="checkbox" checked={settings.diffuse} onChange={(e) => set('diffuse', e.target.checked)} />
           Include the diffuse (reverberant) field

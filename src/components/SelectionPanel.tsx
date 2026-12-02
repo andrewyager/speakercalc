@@ -4,6 +4,7 @@ import type { SpeakerStatus } from '../model/project'
 import type { Listener, PlacedSpeaker, Project, SpeakerModel } from '../model/types'
 import { NumberField, SelectField, TextField } from './fields'
 import { fmtDb, fmtMs } from './format'
+import { DelayMaths } from './Maths'
 import type { Selection } from './RoomView'
 
 interface Props {
@@ -129,8 +130,21 @@ export function SelectionPanel({ project, library, statuses, selection, onSpeake
           />
           <p>
             Calculated: <strong>{fmtMs(st?.delay?.delayMs ?? NaN)}</strong>
+            {st?.delay && <> (path {fmtMs(st.delay.pathDifferenceMs)} + offset {fmtMs(st.delay.offsetMs)}{st.auto ? ', automatic' : ''})</>}
             {s.manualDelayMs !== null && <> · using manual <strong>{fmtMs(s.manualDelayMs)}</strong></>}
           </p>
+          {st?.auto && (
+            <p className="hint">
+              Where it is aimed it is {st.auto.levelDiffDb >= 0 ? `${fmtDb(st.auto.levelDiffDb)} louder` : `${fmtDb(-st.auto.levelDiffDb)} quieter`} than the mains,
+              so it arrives {fmtMs(st.auto.gapAtCheckMs)} after them there.
+            </p>
+          )}
+          <details className="show-maths">
+            <summary>Show me the maths</summary>
+            <DelayMaths speaker={s} status={st} settings={project.settings}
+              nameOf={(id) => project.speakers.find((x) => x.id === id)?.name ?? id}
+              listenerName={project.listeners.find((l) => l.id === s.delayReference)?.name} />
+          </details>
           <label className="check">
             <input type="checkbox" checked={s.manualDelayMs !== null}
               onChange={(e) => set({ manualDelayMs: e.target.checked ? Math.round((st?.delay?.delayMs ?? 0) * 10) / 10 : null })} />

@@ -47,6 +47,22 @@ describe('impulse response', () => {
     expect(energyOf(ir.left, ir.right)).toBe(0)
   })
 
+  it('smoothing a reflection keeps its energy and spreads it in time', () => {
+    const arrivals = [arrival({ order: 2, timeMs: 60, levelDb: REFERENCE_DB - 6 })]
+    const sharp = buildImpulseResponse({ ...base, arrivals, smoothReflections: false })
+    const smooth = buildImpulseResponse({ ...base, arrivals })
+    const e = 10 ** (-6 / 10)
+    expect(energyOf(sharp.left, sharp.right)).toBeCloseTo(e, 3)
+    expect(Math.abs(energyOf(smooth.left, smooth.right) / e - 1)).toBeLessThan(0.15)
+    const peak = (b: Float32Array) => b.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+    expect(peak(smooth.left)).toBeLessThan(peak(sharp.left))
+  })
+
+  it('never smooths the direct sound', () => {
+    const ir = buildImpulseResponse({ ...base, arrivals: [arrival({})] })
+    expect(ir.left.filter((v) => v !== 0).length).toBeLessThanOrEqual(2)
+  })
+
   it('can leave out reflections', () => {
     const arrivals = [arrival({}), arrival({ order: 1, timeMs: 60, levelDb: REFERENCE_DB - 3 })]
     const all = energyOf(...Object.values(buildImpulseResponse({ ...base, arrivals })).slice(0, 2) as Float32Array[])

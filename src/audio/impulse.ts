@@ -3,8 +3,14 @@
  * simulator's arrivals, so a sound can be played "as heard there".
  * Pure: numbers in, two Float32Arrays out.
  *
- * - Each direct sound and reflection is a single impulse at its arrival time,
- *   with gain 10^((L − refDb)/20).
+ * - Each direct sound is a single impulse at its arrival time, with gain
+ *   10^((L − refDb)/20).
+ * - Each reflection has the same energy, but (with `smoothReflections`) only
+ *   half arrives as an impulse; the other half is a short decaying noise
+ *   tail, longer for more bounces (time constant 1.5 ms per bounce). Real
+ *   surfaces, audiences and frequency-dependent absorption smear reflections
+ *   like this; perfect single-sample copies sound like a row of echoes.
+ *   Levels are unchanged: this only spreads each reflection in time.
  * - It is placed between the ears by direction: equal-power level panning
  *   (gL² + gR² = 1) plus the Woodworth interaural time difference.
  * - The diffuse field is decaying noise per speaker, starting at that
@@ -23,6 +29,10 @@ const SPEED_OF_SOUND = 343
 const LEAD_MS = 5
 /** Diffuse onset ramp, ms. */
 const ONSET_MS = 8
+/** Share of a smoothed reflection's energy kept as the impulse. */
+export const REFLECTION_SPIKE_SHARE = 0.5
+/** Smoothing tail time constant per bounce, ms. */
+export const REFLECTION_SMEAR_MS = 1.5
 
 export interface DiffuseSource {
   speakerId: string
@@ -41,6 +51,8 @@ export interface ImpulseOptions {
   sampleRate: number
   muted?: ReadonlySet<string>
   reflections?: boolean
+  /** Spread each reflection into a short tail (same energy). Default true. */
+  smoothReflections?: boolean
   diffuseField?: boolean
   refDb?: number
   seed?: number
@@ -119,13 +131,29 @@ export function buildImpulseResponse(o: ImpulseOptions): ImpulseResponse {
     if (i + 1 >= 0 && i + 1 < length) buf[i + 1] += value * f
   }
 
+  const smearRnd = random((o.seed ?? 1) + 101)
   for (const a of arrivals) {
-    const gain = 10 ** ((a.levelDb - ref) / 20)
+    const energy = 10 ** ((a.levelDb - ref) / 10)
+    const smooth = a.order > 0 && o.smoothReflections !== false
+    const spike = Math.sqrt(smooth ? energy * REFLECTION_SPIKE_SHARE : energy)
     const rel = a.from ? relativeAzimuthDeg(o.listener, o.facingDeg, a.from) : 0
     const g = earGains(rel)
     const itd = interauralDelayMs(rel)
-    add(left, a.timeMs + Math.max(0, itd), gain * g.left)
-    add(right, a.timeMs + Math.max(0, -itd), gain * g.right)
+    const tL = a.timeMs + Math.max(0, itd)
+    const tR = a.timeMs + Math.max(0, -itd)
+    add(left, tL, spike * g.left)
+    add(right, tR, spike * g.right)
+    if (smooth) {
+      // Tail A e^(−t/τ) × uniform noise: Σ a² ≈ A²/3 · sr·τ/2, set equal to the rest of the energy.
+      const tauS = (REFLECTION_SMEAR_MS * a.order) / 1000
+      const amp = Math.sqrt((6 * energy * (1 - REFLECTION_SPIKE_SHARE)) / (sr * tauS))
+      const n = Math.ceil(5 * tauS * sr)
+      for (let k = 1; k <= n; k++) {
+        const env = amp * Math.exp(-k / (tauS * sr))
+        add(left, tL + (k / sr) * 1000, env * g.left * smearRnd())
+        add(right, tR + (k / sr) * 1000, env * g.right * smearRnd())
+      }
+    }
   }
 
   // Diffuse: amplitude A e^(−6.91 t / RT). Σ a² ≈ A² · sr · RT / 13.8 must equal the energy, split half per ear.

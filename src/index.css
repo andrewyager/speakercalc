@@ -296,6 +296,50 @@ input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; bord
 .sheet-legend .bar { width: 160px; height: 8px; }
 .sheet-foot { margin-top: 14px; border-top: 1px solid #ccc; padding-top: 4px; color: #666; font-size: 9.5px; }
 
+/* Show me the maths, timeline, precedence controls */
+h3.sub { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+.show-maths { margin-top: 8px; }
+.show-maths > summary { cursor: pointer; color: var(--accent); }
+.maths-box { margin-top: 10px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.maths h4 { font-size: 12px; margin: 12px 0 4px; }
+.maths h4:first-child { margin-top: 0; }
+.maths .mono { margin: 6px 0; line-height: 1.7; overflow-wrap: anywhere; }
+.maths sub { font-size: 0.75em; }
+.warn-text { color: var(--warn); }
+.table-wrap { overflow-x: auto; }
+.maths-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.maths-table th, .maths-table td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.maths-table th { color: var(--muted); font-weight: 500; }
+.maths-table td:last-child { white-space: normal; }
+.maths-table .o-too-loud td:last-child, .maths-table .o-echo td:last-child { color: var(--danger); }
+.maths-table .o-fused td:last-child { color: var(--ok); }
+.maths-table .o-quiet td { color: var(--muted); }
+.timeline { margin: 6px 0 10px; }
+.timeline svg { width: 100%; min-width: 420px; height: auto; display: block; }
+.tl-window { fill: var(--accent-dim); opacity: 0.35; }
+.tl-knee { stroke: var(--accent); stroke-dasharray: 2 3; opacity: 0.6; }
+.tl-grid { stroke: var(--line); }
+.tl-axis { fill: var(--muted); font-size: 10px; }
+.tl-note { fill: var(--accent); font-size: 10px; }
+.tl-note.allow { fill: var(--warn); }
+.tl-allow { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.tl-direct { stroke-width: 4; }
+.tl-direct.main { stroke: var(--main); }
+.tl-direct.delay { stroke: var(--delay); }
+.tl-refl { stroke-width: 1; opacity: 0.55; }
+.tl-refl.main { stroke: var(--main); }
+.tl-refl.delay { stroke: var(--delay); }
+.tl-label { fill: var(--text); font-size: 10px; }
+.tl-label.o-too-loud, .tl-label.o-echo { fill: var(--danger); }
+.sheet .maths-table th, .sheet .maths-table td { border-color: #ddd; font-size: 10px; }
+.sheet .maths-table th { color: #444; }
+.sheet .maths-table .o-quiet td { color: #888; }
+.sheet .maths-table .o-fused td:last-child { color: #136c3a; }
+.sheet .maths-table .o-too-loud td:last-child, .sheet .maths-table .o-echo td:last-child { color: #b00020; }
+.sheet .questions ol { margin: 2px 0 6px; padding-left: 18px; }
+.sheet .questions li { margin-bottom: 3px; }
+.sheet .warn-text { color: #8a5a00; font-weight: 600; }
+
 @media print {
   @page { size: A4; margin: 12mm; }
   :root, body { background: #fff !important; color-scheme: light; }

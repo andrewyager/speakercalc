@@ -49,6 +49,13 @@ speaker profile creator builds and validates the speaker library.
 - Web Audio for the Listen tab: `src/audio/` (signal generation is pure and
   tested; `engine.ts` is the browser-only graph). What a listener should hear
   is decided in `src/acoustics/listen.ts`, not in the component.
+- "Show me the maths" (`src/components/Maths.tsx`) lays out numbers from
+  `working.ts`, `autoDelay` and `precedenceSteps`; it never computes its own.
+  Discussion questions for students live in `src/components/questions.ts`.
+- Listening playback (`src/audio/impulse.ts`): each reflection keeps its
+  energy, but with "Smooth reflections" on, half is the impulse and half a
+  decaying noise tail of time constant 1.5 ms × bounces. This only changes
+  the sound, never a predicted level.
 - 3D view: camera maths in `src/view3d/` (pure, tested), drawing on a 2D
   canvas in `src/components/View3D.tsx`. No 3D library.
 - The worked sheet (`src/components/WorkedSheet.tsx`) shows numbers from
@@ -79,8 +86,20 @@ speaker profile creator builds and validates the speaker library.
 - **Delay time:** `delay = (d_main − d_delay) / c × 1000 + offset`, both
   distances 3D to the same reference point, d_main to the nearest main
   speaker. Default reference is the delay speaker's own position
-  (d_delay = 0); a listener can be chosen instead. Default offset 15 ms,
-  set once for the project. Never negative: clamp at 0.
+  (d_delay = 0); a listener can be chosen instead. Never negative: clamp at 0.
+- **Offset** (`offsetMode`): `fixed` adds `offsetMs` (15 ms) to every delay.
+  `auto` (default) chooses it per delay speaker from level
+  (`src/acoustics/delays.ts` `autoDelay`):
+  1. Check point: the reference listener if one is chosen, otherwise where
+     the speaker's axis meets the listening height (10 m ahead if aimed at
+     or above the horizon), kept inside the room.
+  2. ΔL = delay speaker's direct level − loudest main's direct level there.
+  3. Needed gap there: `(ΔL + margin) / max × W/3`, capped at W/3 (0 if
+     ΔL + margin ≤ 0). W is the echo window, max is `significanceDb`
+     (10 dB), margin `haasMarginDb` (3 dB).
+  4. `offset = max(minOffsetMs, needed gap − gap the alignment already
+     leaves at the check point)`; `minOffsetMs` default 2 ms.
+  Warn when ΔL > max: no gap can hold it, so turn it down.
 - **Amplifier power for a target:**
   `P = 10^((target + headroom − sensitivity + 20·log10(d)) / 10)`.
   Default headroom 10 dB. "Twice as loud" means +10 dB.
@@ -102,13 +121,24 @@ speaker profile creator builds and validates the speaker library.
 - **Air absorption:** `m` (1/m, intensity), default 0.0012 (about 1 kHz,
   20 °C, 50 % RH). Adds `10·log10(e)·m·d` dB loss on every path.
 - **RT60:** Sabine `0.161·V / (Sᾱ + 4mV)`; Eyring shown alongside.
-- **Precedence and echo:** uses direct arrivals only (electronic delay +
-  travel time). "Significant" means within `significanceDb` (default 10 dB)
-  of the loudest direct arrival. Echo risk if any significant arrival comes
-  more than `precedenceWindowMs` (default 30 ms) after the first significant
-  one. Otherwise "pulled" if the first significant arrival is a delay
-  speaker, or a delay speaker is more than 10 dB louder than the best main.
-  Otherwise "stage". Both thresholds are project settings.
+- **Precedence and echo** (`src/acoustics/precedence.ts`, `localise` /
+  `precedenceSteps` in simulate.ts): uses direct arrivals only (electronic
+  delay + travel time). "Significant" means within `significanceDb`
+  (default 10 dB) of the loudest direct arrival.
+  - Echo window W depends on `programme`: `speech` uses
+    `precedenceWindowMs` (30 ms); `transient` (default: clicks, claps,
+    drums, most live music) uses `transientWindowMs` (10 ms). Echo
+    thresholds for clicks are roughly 5–10 ms and for speech 30–50 ms
+    (Litovsky et al. 1999 review); these are approximations and settings.
+  - Echo risk if any significant arrival comes more than W after the first.
+  - Haas allowance: how much louder a later arrival may be and still fuse,
+    `A(t) = max × t / (W/3)` for 0 < t < W/3, then `max` up to W
+    (max = `significanceDb`). A straight-line simplification of Haas (1951),
+    scaled to the window. Needs a human check against the literature.
+  - "Pulled" if the first significant arrival is a delay speaker, or a delay
+    speaker is louder than the loudest main by more than A(its lag).
+    Within 1 ms the two simply sum (no pull). Otherwise "stage".
+  - The Listen lab zones use the same rules (`pairVerdict`).
 - **The map** (`simulateGrid`) uses a fast path (`quickLevels`) that must
   give the same numbers as `analysePoint`; a test checks this.
 

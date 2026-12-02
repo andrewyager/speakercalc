@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { Headphones, Play, Square, Upload, Volume2, VolumeX } from 'lucide-react'
+import { Headphones, Play, Sigma, Square, Upload, Volume2, VolumeX } from 'lucide-react'
 import type { Point } from '../acoustics/geometry'
 import { eyringRt60, sabineRt60 } from '../acoustics/room'
 import { analysePoint, localise, prepareSpeakers, type SimSpeaker } from '../acoustics/simulate'
@@ -8,7 +8,11 @@ import { buildImpulseResponse, REFERENCE_DB } from '../audio/impulse'
 import { RoomPlayer } from '../audio/roomEngine'
 import { SIGNALS, type SignalKind } from '../audio/signals'
 import type { SpeakerStatus } from '../model/project'
-import type { Project } from '../model/types'
+import type { Project, ProjectSettings } from '../model/types'
+import { ArrivalTimeline } from './ArrivalTimeline'
+import { DelayMaths, PointMaths } from './Maths'
+import { PrecedenceControls } from './PrecedenceControls'
+import { QUESTIONS } from './questions'
 import { LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './colour'
 import { fmtDb, fmtMs } from './format'
 
@@ -16,9 +20,10 @@ interface Props {
   project: Project
   statuses: Record<string, SpeakerStatus>
   simSpeakers: SimSpeaker[]
+  onSettings: (s: ProjectSettings) => void
 }
 
-export function RoomListen({ project, simSpeakers }: Props) {
+export function RoomListen({ project, statuses, simSpeakers, onSettings }: Props) {
   const { room, settings } = project
   const { widthM: W, lengthM: L } = room
   const player = useRef<RoomPlayer | null>(null)
@@ -30,6 +35,8 @@ export function RoomListen({ project, simSpeakers }: Props) {
   const [muted, setMuted] = useState<Set<string>>(new Set())
   const [reflections, setReflections] = useState(true)
   const [diffuse, setDiffuse] = useState(true)
+  const [smooth, setSmooth] = useState(true)
+  const [showMaths, setShowMaths] = useState(false)
   const [sound, setSound] = useState<SignalKind | 'file'>('claps')
   const [file, setFile] = useState<{ name: string; buffer: AudioBuffer } | null>(null)
   const [volume, setVolume] = useState(-12)
@@ -76,12 +83,13 @@ export function RoomListen({ project, simSpeakers }: Props) {
         sampleRate: p.sampleRate!,
         muted,
         reflections,
+        smoothReflections: smooth,
         diffuseField: diffuse,
       })
       p.setImpulse(ir.left, ir.right)
     }, dragging ? 120 : 30)
     return () => window.clearTimeout(id)
-  }, [result, rt60, point, facing, muted, reflections, diffuse, playing, dragging])
+  }, [result, rt60, point, facing, muted, reflections, smooth, diffuse, playing, dragging])
 
   useEffect(() => player.current?.setVolume(volume), [volume, playing])
   useEffect(() => () => player.current?.close(), [])
@@ -149,6 +157,8 @@ export function RoomListen({ project, simSpeakers }: Props) {
     return { x: Math.round(Math.min(W, Math.max(0, p.x)) * 10) / 10, y: Math.round(Math.min(L, Math.max(0, L - p.y)) * 10) / 10 }
   }
   const facingRad = (facing * Math.PI) / 180
+  const nameOf = (id: string) => project.speakers.find((s) => s.id === id)?.name ?? id
+  const delaySpeakers = project.speakers.filter((s) => s.role === 'delay')
 
   return (
     <div className="listen">
@@ -252,9 +262,46 @@ export function RoomListen({ project, simSpeakers }: Props) {
         </div>
         <div className="actions">
           <label className="check"><input type="checkbox" checked={reflections} onChange={(e) => setReflections(e.target.checked)} /> Early reflections</label>
+          <label className="check" title="Spread each reflection over a few ms, as real surfaces and audiences do. Same energy."><input type="checkbox" checked={smooth} disabled={!reflections} onChange={(e) => setSmooth(e.target.checked)} /> Smooth reflections</label>
           <label className="check"><input type="checkbox" checked={diffuse} onChange={(e) => setDiffuse(e.target.checked)} /> Reverb (diffuse field, RT60 {rt60.toFixed(2)} s)</label>
           <button type="button" className="ghost" onClick={() => setMuted(new Set())}>Unmute all</button>
         </div>
+
+        <h3 className="sub">Delay timing</h3>
+        <PrecedenceControls settings={settings} onSettings={onSettings} compact />
+        {delaySpeakers.length > 0 && (
+          <p className="hint">
+            {delaySpeakers.map((s) => {
+              const st = statuses[s.id]
+              return `${s.name}: ${fmtMs(st?.delayMs ?? NaN)}${s.manualDelayMs !== null ? ' (set by hand)' : st?.delay ? ` (offset ${fmtMs(st.delay.offsetMs)})` : ''}`
+            }).join(' · ')}
+            . Changes here change the project, and you hear them straight away.
+          </p>
+        )}
+
+        {result && (
+          <>
+            <h3 className="sub">What arrives, and when</h3>
+            <ArrivalTimeline settings={settings} nameOf={nameOf}
+              arrivals={result.arrivals.filter((a) => !muted.has(a.speakerId) && (a.order === 0 || reflections))} />
+            <button type="button" aria-expanded={showMaths} onClick={() => setShowMaths((v) => !v)}>
+              <Sigma size={14} aria-hidden="true" /> {showMaths ? 'Hide the maths' : 'Show me the maths'}
+            </button>
+            {showMaths && (
+              <div className="maths-box">
+                <PointMaths simSpeakers={simSpeakers} point={point} settings={settings} result={result}
+                  muted={muted} reflections={reflections} diffuse={diffuse} nameOf={nameOf} />
+                {delaySpeakers.filter((s) => !muted.has(s.id)).map((s) => (
+                  <div key={s.id}>
+                    <h4>How {s.name}&apos;s delay was set</h4>
+                    <DelayMaths speaker={s} status={statuses[s.id]} settings={settings} nameOf={nameOf}
+                      listenerName={project.listeners.find((l) => l.id === s.delayReference)?.name} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </section>
 
       <aside className="col">
@@ -302,10 +349,20 @@ export function RoomListen({ project, simSpeakers }: Props) {
           <h2>Things to try</h2>
           <ol className="tries">
             <li>Stand near a delay speaker and mute it, then unmute it. Hear how much it adds, and whether the voice still seems to come from the stage.</li>
+            <li>Use clicks and switch the delay offset to Fixed, 15 ms. Then try Automatic. Which sounds like one sound from the stage?</li>
             <li>In the planner, set that delay speaker&apos;s manual delay to 0 ms. Come back: the sound now jumps to the delay speaker, then echoes from the stage.</li>
             <li>Turn reverb and reflections off and on to hear how much of the sound is the room.</li>
             <li>Try a voice recording with “Load audio file”. Speech shows echoes and muddiness best.</li>
           </ol>
+        </section>
+        <section className="panel">
+          <h2>Questions to discuss</h2>
+          {QUESTIONS.map((g, i) => (
+            <details key={g.title} open={i === 2}>
+              <summary>{g.title}</summary>
+              <ol className="tries">{g.items.map((q) => <li key={q}>{q}</li>)}</ol>
+            </details>
+          ))}
         </section>
       </aside>
     </div>

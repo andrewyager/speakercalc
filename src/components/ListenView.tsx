@@ -6,7 +6,8 @@ import type { SpeakerStatus } from '../model/project'
 import { RoomListen } from './RoomListen'
 import { PrecedenceDemo, type DemoParams } from '../audio/engine'
 import { SIGNALS, type SignalKind } from '../audio/signals'
-import type { Project } from '../model/types'
+import type { Project, ProjectSettings } from '../model/types'
+import { echoWindowMs } from '../acoustics/precedence'
 
 interface Props {
   project: Project
@@ -24,7 +25,7 @@ const ZONE_COLOURS: Record<PrecedenceZone, string> = {
 const SWEEP = { from: -20, to: 80, seconds: 25 }
 
 /** The Listen tab: stand in the room (default), or the two-speaker precedence lab. */
-export function ListenView(props: Props & { statuses: Record<string, SpeakerStatus>; simSpeakers: SimSpeaker[] }) {
+export function ListenView(props: Props & { statuses: Record<string, SpeakerStatus>; simSpeakers: SimSpeaker[]; onSettings: (s: ProjectSettings) => void }) {
   const [mode, setMode] = useState<'room' | 'lab'>('room')
   return (
     <div className="listen-tab">
@@ -37,7 +38,7 @@ export function ListenView(props: Props & { statuses: Record<string, SpeakerStat
         </button>
       </nav>
       {mode === 'room'
-        ? <RoomListen project={props.project} statuses={props.statuses} simSpeakers={props.simSpeakers} />
+        ? <RoomListen project={props.project} statuses={props.statuses} simSpeakers={props.simSpeakers} onSettings={props.onSettings} />
         : <PrecedenceLab project={props.project} listenerResults={props.listenerResults} />}
     </div>
   )
@@ -55,7 +56,7 @@ export function PrecedenceLab({ project, listenerResults }: Props) {
   const delays = project.speakers.filter((s) => s.role === 'delay')
   const [delayId, setDelayId] = useState(delays[0]?.id ?? '')
   const [loaded, setLoaded] = useState<string | null>(null)
-  const windowMs = project.settings.precedenceWindowMs
+  const windowMs = echoWindowMs(project.settings)
 
   useEffect(() => {
     demo.current?.set(params)
@@ -187,7 +188,7 @@ export function PrecedenceLab({ project, listenerResults }: Props) {
             <li>Move to about 5 ms. It jumps to the left (the main) even though both are equally loud.</li>
             <li>Keep 5 ms and raise the delay speaker level. How many dB before it pulls right?</li>
             <li>Go negative: the delay speaker arrives first and the sound jumps right. That is a delay speaker with too little delay.</li>
-            <li>Sweep up past {windowMs} ms. Where does it split into two sounds? That is the echo threshold.</li>
+            <li>Sweep up past {windowMs} ms (the echo window for {project.settings.programme === 'speech' ? 'speech' : 'sharp sounds'}). Where does it split into two sounds? That is your echo threshold. Try it with clicks, then with your own speech file.</li>
             <li>Try clicks, then drums. The threshold moves with the kind of sound.</li>
           </ol>
         </section>

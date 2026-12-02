@@ -319,7 +319,7 @@ export default function App() {
       {tab === 'library' ? (
         <SpeakerLibraryEditor library={library} onChange={setLibrary} usage={usage} />
       ) : tab === 'listen' ? (
-        <ListenView project={project} listenerResults={listenerResults} statuses={statuses} simSpeakers={simSpeakers} />
+        <ListenView project={project} listenerResults={listenerResults} statuses={statuses} simSpeakers={simSpeakers} onSettings={(settings) => update({ settings })} />
       ) : tab === 'sheet' ? (
         <WorkedSheet project={project} statuses={statuses} simSpeakers={simSpeakers} listenerResults={listenerResults} grid={grid} range={range} />
       ) : (
@@ -415,7 +415,7 @@ export default function App() {
               selectedId={selectedListener?.id ?? null}
               onSelect={(id) => setSelection({ kind: 'listener', id })}
             />
-            <ResultsPanel project={project} statuses={statuses} result={result} pointLabel={target?.label ?? 'a point'} />
+            <ResultsPanel project={project} statuses={statuses} result={result} pointLabel={target?.label ?? 'a point'} simSpeakers={simSpeakers} />
           </div>
         </div>
       )}

@@ -45,9 +45,12 @@ describe('app smoke test', () => {
   it('renders the listening demo', () => {
     const project = defaultProject()
     const statuses = speakerStatuses(project, BUILT_IN_LIBRARY)
-    const html = renderToString(createElement(ListenView, { project, listenerResults: [], statuses, simSpeakers: toSimSpeakers(project, statuses) }))
+    const html = renderToString(createElement(ListenView, { project, listenerResults: [], statuses, simSpeakers: toSimSpeakers(project, statuses), onSettings: () => {} }))
       .replace(/<!-- -->/g, '')
     expect(html).toContain('Stand in the room and listen')
+    expect(html).toContain('What arrives, and when')
+    expect(html).toContain('Questions to discuss')
+    expect(html).not.toContain('NaN')
     expect(html).toContain('Precedence lab')
     expect(html).toContain('Main L')
   })

@@ -1,6 +1,8 @@
 import { distance3 } from '../acoustics/geometry'
 import { eyringRt60, meanAbsorption, roomVolume, sabineRt60 } from '../acoustics/room'
-import type { PointResult } from '../acoustics/simulate'
+import type { PointResult, SimSpeaker } from '../acoustics/simulate'
+import { echoWindowMs } from '../acoustics/precedence'
+import { DelayMaths, PointMaths } from './Maths'
 import { requiredOneMetreDb } from '../acoustics/rating'
 import { powerForTargetSpl, speedOfSound } from '../acoustics/sound'
 import type { SpeakerStatus } from '../model/project'
@@ -13,9 +15,10 @@ interface Props {
   statuses: Record<string, SpeakerStatus>
   result: PointResult | null
   pointLabel: string
+  simSpeakers?: readonly SimSpeaker[]
 }
 
-export function ResultsPanel({ project, statuses, result, pointLabel }: Props) {
+export function ResultsPanel({ project, statuses, result, pointLabel, simSpeakers }: Props) {
   const { settings, room } = project
   const nameOf = (id: string) => project.speakers.find((s) => s.id === id)?.name ?? id
   const c = speedOfSound(settings.temperatureC)
@@ -69,14 +72,20 @@ export function ResultsPanel({ project, statuses, result, pointLabel }: Props) {
                 </tbody>
               </table>
             </div>
-            <Echogram result={result} nameOf={nameOf} windowMs={settings.precedenceWindowMs} />
+            <Echogram result={result} nameOf={nameOf} windowMs={echoWindowMs(settings)} />
+            {simSpeakers && (
+              <details className="show-maths">
+                <summary>Show me the maths</summary>
+                <PointMaths simSpeakers={simSpeakers} point={result.point} settings={settings} result={result} nameOf={nameOf} />
+              </details>
+            )}
           </>
         )}
       </section>
 
       <section className="panel">
         <h2>Delay times</h2>
-        <p className="hint">c = 331.3 + 0.606 × {settings.temperatureC} °C = {c.toFixed(1)} m/s · offset {settings.offsetMs} ms</p>
+        <p className="hint">c = 331.3 + 0.606 × {settings.temperatureC} °C = {c.toFixed(1)} m/s · {settings.offsetMode === 'auto' ? 'offsets automatic, from level' : `offset ${settings.offsetMs} ms`}</p>
         {delays.length === 0 && <p className="hint">No delay speakers yet.</p>}
         {delays.map((s) => {
           const st = statuses[s.id]
@@ -87,14 +96,21 @@ export function ResultsPanel({ project, statuses, result, pointLabel }: Props) {
               <h3>{s.name} <small>aligned {ref}</small></h3>
               {d ? (
                 <p className="mono">
-                  ({d.mainDistanceM.toFixed(2)} − {d.delayDistanceM.toFixed(2)}) ÷ {c.toFixed(1)} × 1000 + {d.offsetMs}
-                  {' '}= {d.pathDifferenceMs.toFixed(1)} + {d.offsetMs} = <strong>{fmtMs(d.delayMs)}</strong>
+                  ({d.mainDistanceM.toFixed(2)} − {d.delayDistanceM.toFixed(2)}) ÷ {c.toFixed(1)} × 1000 + {d.offsetMs.toFixed(1)}
+                  {' '}= {d.pathDifferenceMs.toFixed(1)} + {d.offsetMs.toFixed(1)} = <strong>{fmtMs(d.delayMs)}</strong>
                   <br />
-                  <span className="hint">d_main to {nameOf(d.mainId)}{d.clamped ? ' · clamped at 0' : ''}</span>
+                  <span className="hint">d_main to {nameOf(d.mainId)}{st.auto ? ` · offset automatic: ${st.auto.levelDiffDb >= 0 ? `${st.auto.levelDiffDb.toFixed(1)} dB louder` : `${(-st.auto.levelDiffDb).toFixed(1)} dB quieter`} than the mains where aimed` : ''}{d.clamped ? ' · clamped at 0' : ''}</span>
                   {s.manualDelayMs !== null && <><br />Manual override: <strong>{fmtMs(s.manualDelayMs)}</strong></>}
                 </p>
               ) : (
                 <p className="hint">Add a main speaker to align to.</p>
+              )}
+              {d && (
+                <details className="show-maths">
+                  <summary>Show me the maths</summary>
+                  <DelayMaths speaker={s} status={st} settings={settings} nameOf={nameOf}
+                    listenerName={project.listeners.find((l) => l.id === s.delayReference)?.name} />
+                </details>
               )}
             </div>
           )

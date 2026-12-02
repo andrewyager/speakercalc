@@ -9,8 +9,11 @@ import { directWorking, energySumWorking, sabineWorking } from '../acoustics/wor
 import { findMaterial } from '../acoustics/materials'
 import type { SpeakerStatus } from '../model/project'
 import type { Project } from '../model/types'
-import { LOCALISATION_LABELS, gradientCss } from './colour'
+import { gradientCss } from './colour'
+import { DelayMaths, n, PrecedenceMaths, sci, term } from './Maths'
 import { paint } from './paintGrid'
+import { QUESTIONS } from './questions'
+import { echoWindowMs, PROGRAMME_LABELS } from '../acoustics/precedence'
 
 interface Props {
   project: Project
@@ -25,17 +28,6 @@ const SURFACE_NAMES: Record<SurfaceId, string> = {
   floor: 'Floor', ceiling: 'Ceiling', front: 'Front (stage) wall', back: 'Back wall', left: 'Left wall', right: 'Right wall',
 }
 
-/** Fixed decimals, with a proper minus sign. */
-const n = (v: number, dp = 1) => (Number.isFinite(v) ? v.toFixed(dp).replace('-', '−') : '—')
-/** Signed term for a sum: "+ 3.0" or "− 3.0". */
-const term = (v: number, dp = 1) => (v < 0 ? `− ${n(-v, dp)}` : `+ ${n(v, dp)}`)
-/** Scientific notation for energy terms: 7.76 × 10⁹. */
-function sci(v: number): string {
-  if (!(v > 0)) return '0'
-  const e = Math.floor(Math.log10(v))
-  const sup = String(e).replace(/-/g, '⁻').replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)])
-  return `${(v / 10 ** e).toFixed(2)} × 10${sup}`
-}
 
 export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, grid, range }: Props) {
   const [showMap, setShowMap] = useState(true)
@@ -84,7 +76,8 @@ export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, g
               <tr><th>Room (width × length × height)</th><td>{room.widthM} × {room.lengthM} × {room.heightM} m</td></tr>
               <tr><th>Speed of sound</th><td>c = 331.3 + 0.606 × {settings.temperatureC} = <b>{n(c, 1)} m/s</b></td></tr>
               <tr><th>Target level</th><td>{settings.targetSplDb} dB, with {settings.headroomDb} dB headroom</td></tr>
-              <tr><th>Precedence offset</th><td>{settings.offsetMs} ms, added to every delay</td></tr>
+              <tr><th>Delay offset</th><td>{settings.offsetMode === 'auto' ? `automatic from level (at least ${settings.minOffsetMs} ms)` : `${settings.offsetMs} ms, added to every delay`}</td></tr>
+              <tr><th>Programme</th><td>{PROGRAMME_LABELS[settings.programme]}</td></tr>
               <tr><th>Listening height</th><td>{settings.listeningHeightM} m</td></tr>
               <tr><th>Reflections</th><td>Image sources to order {settings.reflectionOrder}{settings.diffuse ? ', plus diffuse field' : ', no diffuse field'}</td></tr>
               <tr><th>Air absorption</th><td>m = {settings.airAbsorptionPerM} per metre (loss = 4.343 × m × d dB)</td></tr>
@@ -143,22 +136,18 @@ export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, g
         <section>
           <h2>4. Delay times</h2>
           <p className="formula">delay = (d<sub>main</sub> − d<sub>delay</sub>) ÷ c × 1000 + offset, never less than 0</p>
+          <p>
+            {settings.offsetMode === 'auto'
+              ? <>Offsets are automatic: each delay speaker gets just enough extra time for the precedence effect to hold it, given how much louder than the mains it is where it is aimed ({settings.programme === 'speech' ? 'speech' : 'sharp sounds'}, echo window {echoWindowMs(settings)} ms, {settings.haasMarginDb} dB margin, at least {settings.minOffsetMs} ms).</>
+              : <>Every delay speaker gets the same fixed offset of {settings.offsetMs} ms.</>}
+          </p>
           {project.speakers.filter((s) => s.role === 'delay').length === 0 && <p>No delay speakers.</p>}
           {project.speakers.filter((s) => s.role === 'delay').map((s) => {
-            const d = statuses[s.id]?.delay
             const ref = project.listeners.find((l) => l.id === s.delayReference)
             return (
               <div key={s.id} className="work avoid-break">
-                <h3>{speakerNumber(s.id)}. {s.name}, aligned {ref ? `at listener “${ref.name}”` : 'at the delay speaker itself'}</h3>
-                {d ? (
-                  <p className="mono">
-                    d<sub>main</sub> (to {nameOf(d.mainId)}, the nearest main) = {n(d.mainDistanceM, 2)} m; d<sub>delay</sub> = {n(d.delayDistanceM, 2)} m<br />
-                    delay = ({n(d.mainDistanceM, 2)} − {n(d.delayDistanceM, 2)}) ÷ {n(c, 1)} × 1000 + {d.offsetMs}
-                    {' '}= {n(d.pathDifferenceMs)} + {d.offsetMs} = <b>{n(d.delayMs)} ms</b>
-                    {d.clamped && ' (negative, so set to 0)'}
-                    {s.manualDelayMs !== null && <><br />Set by hand instead: <b>{n(s.manualDelayMs)} ms</b></>}
-                  </p>
-                ) : <p>No main speaker to align to.</p>}
+                <h3>{speakerNumber(s.id)}. {s.name}</h3>
+                <DelayMaths speaker={s} status={statuses[s.id]} settings={settings} nameOf={nameOf} listenerName={ref?.name} />
               </div>
             )
           })}
@@ -256,9 +245,9 @@ export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, g
                     {' '}Diffuse field: {n(r.diffuseDb)} dB.
                     <br />Total = 10 log₁₀({[r.directDb, r.reflectionsDb, r.diffuseDb].filter(Number.isFinite).map((v) => `10^(${n(v)}/10)`).join(' + ')}) = <b>{n(total.totalDb)} dB</b>
                     {' '}({r.totalDb >= settings.targetSplDb ? `${n(r.totalDb - settings.targetSplDb)} dB above` : `${n(settings.targetSplDb - r.totalDb)} dB below`} the {settings.targetSplDb} dB target).
-                    <br />Where it seems to come from: <b>{LOCALISATION_LABELS[r.localisation]}</b>.
                   </p>
                 )}
+                {r && <PrecedenceMaths direct={r.arrivals.filter((a) => a.order === 0)} settings={settings} nameOf={nameOf} />}
               </div>
             )
           })}
@@ -273,7 +262,7 @@ export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, g
             <li>Reflections: mirror-image sources up to order {settings.reflectionOrder}, each bounce keeping (1 − α)(1 − s) of the energy. Energy not tracked this way forms an even diffuse field across the room.</li>
             <li>Distances under 0.1 m are taken as 0.1 m. Speed of sound c = 331.3 + 0.606 T.</li>
             <li>Speakers with no published sensitivity are set by their level at 1 m. Where only a peak max SPL is published, the continuous max is taken as peak − {CREST_FACTOR_DB} dB.</li>
-            <li>Precedence: the sound seems to come from the first arrival within {settings.significanceDb} dB of the loudest, if later arrivals come within {settings.precedenceWindowMs} ms; later strong arrivals are marked as an echo risk.</li>
+            <li>Precedence: the sound seems to come from the first arrival within {settings.significanceDb} dB of the loudest. A later strong arrival more than the echo window after it ({settings.precedenceWindowMs} ms for speech, {settings.transientWindowMs} ms for sharp sounds; this sheet uses {echoWindowMs(settings)} ms) is an echo. Inside the window a delay speaker may be louder than the mains by up to {settings.significanceDb} dB once the gap reaches a third of the window, and proportionally less before that (a straight-line version of Haas's 1951 curve). These are approximations that vary from person to person and with the sound.</li>
             <li>No subwoofers, amplifier limits or power compression. This is a planning estimate: check on site with a measurement.</li>
           </ul>
         </section>
@@ -298,6 +287,16 @@ export function WorkedSheet({ project, statuses, simSpeakers, listenerResults, g
             </table>
           </section>
         )}
+
+        <section className="questions">
+          <h2>{usedModels.length > 0 ? 9 : 8}. Questions to discuss</h2>
+          {QUESTIONS.map((g) => (
+            <div key={g.title} className="avoid-break">
+              <h3>{g.title}</h3>
+              <ol>{g.items.map((q) => <li key={q}>{q}</li>)}</ol>
+            </div>
+          ))}
+        </section>
         <footer className="sheet-foot">Speaker Planner · figures rounded to 0.1 dB, 0.1 ms and 0.01 m for display; sums use unrounded values.</footer>
       </article>
     </div>
