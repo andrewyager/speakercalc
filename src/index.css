@@ -217,3 +217,14 @@ svg.room { display: block; width: 100%; height: auto; max-height: calc(100vh - 1
   .toolbar .tools, .col.left, .map-controls, button { display: none !important; }
   .planner { display: block; }
 }
+
+.rotate-knob { fill: #fff; stroke: var(--accent); stroke-width: 0.15; cursor: grab; }
+.rotate-knob:hover { fill: var(--accent); }
+table.data tr.clickable { cursor: pointer; }
+table.data tr.clickable:hover td { background: var(--panel-2); }
+table.data tr.active td { background: #10202c; }
+.aim-row { display: flex; gap: 6px; align-items: flex-end; }
+.aim-row .field { flex: 1; margin-bottom: 0; }
+.summary-line { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0 0 6px; }
+.summary-line strong { color: var(--text); }
+table.data td.below { color: var(--warn); }

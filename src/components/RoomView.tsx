@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { normaliseAzimuth } from '../acoustics/directivity'
 import type { Point } from '../acoustics/geometry'
 import { LOCALISATION_CODES, type GridResult } from '../acoustics/simulate'
 import type { SpeakerStatus } from '../model/project'
@@ -20,6 +21,7 @@ interface Props {
   probe: Point | null
   onSelect: (s: Selection) => void
   onMove: (kind: 'speaker' | 'listener', id: string, p: Point) => void
+  onRotate: (id: string, azimuthDeg: number) => void
   onProbe: (p: Point | null) => void
 }
 
@@ -70,10 +72,10 @@ function paint(grid: GridResult, layer: MapLayer, range: { min: number; max: num
   return canvas.toDataURL()
 }
 
-export function RoomView({ project, statuses, grid, layer, range, selection, probe, onSelect, onMove, onProbe }: Props) {
+export function RoomView({ project, statuses, grid, layer, range, selection, probe, onSelect, onMove, onRotate, onProbe }: Props) {
   const { widthM: W, lengthM: L } = project.room
   const svgRef = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<{ kind: 'speaker' | 'listener'; id: string } | null>(null)
+  const [drag, setDrag] = useState<{ kind: 'speaker' | 'listener'; id: string; mode: 'move' | 'rotate' } | null>(null)
   const [hover, setHover] = useState<Point | null>(null)
   const margin = Math.max(W, L) * 0.08
   const Y = (y: number) => L - y
@@ -134,7 +136,14 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
           const p = toRoom(e)
           if (!p) return
           setHover(p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= L ? p : null)
-          if (drag) onMove(drag.kind, drag.id, clampIn(p))
+          if (drag?.mode === 'rotate') {
+            const s = project.speakers.find((x) => x.id === drag.id)
+            if (s && (p.x !== s.x || p.y !== s.y)) {
+              const snap = e.shiftKey ? 15 : 1
+              const az = (Math.atan2(p.x - s.x, p.y - s.y) * 180) / Math.PI
+              onRotate(drag.id, normaliseAzimuth(Math.round(az / snap) * snap))
+            }
+          } else if (drag) onMove(drag.kind, drag.id, clampIn(p))
         }}
         onPointerLeave={() => setHover(null)}
       >
@@ -188,8 +197,8 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
           const size = Math.max(W, L) / 60
           const selected = selection?.kind === 'speaker' && selection.id === s.id
           const warn = (st?.warnings.length ?? 0) > 0
-          const ax = cx + size * 2.2 * Math.sin((s.azimuthDeg * Math.PI) / 180)
-          const ay = cy - size * 2.2 * Math.cos((s.azimuthDeg * Math.PI) / 180)
+          const ax = cx + size * 3.2 * Math.sin((s.azimuthDeg * Math.PI) / 180)
+          const ay = cy - size * 3.2 * Math.cos((s.azimuthDeg * Math.PI) / 180)
           return (
             <g key={s.id} className={`speaker ${s.role} ${selected ? 'selected' : ''}`}>
               <path d={`M ${cx} ${cy} L ${p0.x} ${p0.y} A ${r} ${r} 0 ${large} 1 ${p1.x} ${p1.y} Z`} className="coverage" pointerEvents="none" />
@@ -203,7 +212,7 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
                   e.stopPropagation()
                   ;(e.target as Element).setPointerCapture?.(e.pointerId)
                   onSelect({ kind: 'speaker', id: s.id })
-                  setDrag({ kind: 'speaker', id: s.id })
+                  setDrag({ kind: 'speaker', id: s.id, mode: 'move' })
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') onSelect({ kind: 'speaker', id: s.id })
@@ -215,6 +224,28 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
                   <polygon points={`${cx},${cy - size * 1.2} ${cx + size * 1.1},${cy + size * 0.8} ${cx - size * 1.1},${cy + size * 0.8}`} />
                 )}
               </g>
+              {selected && (
+                <circle
+                  cx={ax} cy={ay} r={size * 0.6}
+                  className="rotate-knob"
+                  role="slider"
+                  aria-label={`Rotate ${s.name}`}
+                  aria-valuemin={-180}
+                  aria-valuemax={180}
+                  aria-valuenow={Math.round(s.azimuthDeg)}
+                  aria-valuetext={`${Math.round(s.azimuthDeg)} degrees`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+                    setDrag({ kind: 'speaker', id: s.id, mode: 'rotate' })
+                  }}
+                >
+                  <title>Drag to rotate (hold Shift to snap to 15°)</title>
+                </circle>
+              )}
+              {drag?.mode === 'rotate' && drag.id === s.id && (
+                <text x={ax + size} y={ay - size} fontSize={label} className="tag" pointerEvents="none">{Math.round(s.azimuthDeg)}°</text>
+              )}
               <text x={cx + size * 1.5} y={cy - size * 0.3} fontSize={label} className={`tag ${warn ? 'warn' : ''}`} pointerEvents="none">
                 {s.name}
               </text>
@@ -240,7 +271,7 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
                   e.stopPropagation()
                   ;(e.target as Element).setPointerCapture?.(e.pointerId)
                   onSelect({ kind: 'listener', id: l.id })
-                  setDrag({ kind: 'listener', id: l.id })
+                  setDrag({ kind: 'listener', id: l.id, mode: 'move' })
                 }}
               />
               <text x={l.x + r * 1.6} y={Y(l.y) + r * 0.5} fontSize={label} className="tag" pointerEvents="none">{l.name}</text>
@@ -257,7 +288,7 @@ export function RoomView({ project, statuses, grid, layer, range, selection, pro
         )}
       </svg>
       <div className="hover-readout" aria-live="off">
-        {hover ? `x ${hover.x.toFixed(1)} m, y ${hover.y.toFixed(1)} m${hoverValue ? ` · ${hoverValue}` : ''}` : 'Click the floor to probe a point. Drag speakers and listeners to move them.'}
+        {hover ? `x ${hover.x.toFixed(1)} m, y ${hover.y.toFixed(1)} m${hoverValue ? ` · ${hoverValue}` : ''}` : 'Click the floor to probe a point. Drag to move; drag the white knob to rotate. Arrow keys nudge (Shift ×10), [ and ] rotate.'}
       </div>
     </div>
   )

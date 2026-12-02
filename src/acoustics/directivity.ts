@@ -124,3 +124,25 @@ export function offAxisAngles(from: Point3, aim: Aim, to: Point3): { horizontalD
     verticalDeg: Math.abs(Math.atan2(up, Math.hypot(fwd, side))) / DEG,
   }
 }
+
+/**
+ * Aim that points a speaker straight at a target: azimuth from +y towards +x,
+ * tilt positive downwards. Degrees. A target at the speaker gives 0, 0.
+ */
+export function aimAt(from: Point3, to: Point3): Aim {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const dz = to.z - from.z
+  const flat = Math.hypot(dx, dy)
+  if (flat === 0 && dz === 0) return { azimuthDeg: 0, tiltDeg: 0 }
+  return {
+    azimuthDeg: (flat === 0 ? 0 : Math.atan2(dx, dy) / DEG) + 0,
+    tiltDeg: Math.atan2(-dz, flat) / DEG + 0,
+  }
+}
+
+/** Azimuth in degrees normalised to (−180, 180]. */
+export function normaliseAzimuth(deg: number): number {
+  const a = ((((deg + 180) % 360) + 360) % 360) - 180
+  return a === -180 ? 180 : a + 0
+}

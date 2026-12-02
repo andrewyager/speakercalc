@@ -1,4 +1,5 @@
-import { Copy, Trash2, AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Copy, Crosshair, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { aimAt, normaliseAzimuth } from '../acoustics/directivity'
 import type { SpeakerStatus } from '../model/project'
 import type { Listener, PlacedSpeaker, Project, SpeakerModel } from '../model/types'
 import { NumberField, SelectField, TextField } from './fields'
@@ -76,6 +77,31 @@ export function SelectionPanel({ project, library, statuses, selection, onSpeake
         <NumberField label="Aim (azimuth)" unit="°" value={s.azimuthDeg} min={-180} max={180} step={5} onChange={(azimuthDeg) => set({ azimuthDeg })}
           title="0° points down the room, positive turns to the right (+x)" />
         <NumberField label="Tilt down" unit="°" value={s.tiltDeg} min={-90} max={90} step={1} onChange={(tiltDeg) => set({ tiltDeg })} />
+      </div>
+      <div className="aim-row">
+        <button type="button" aria-label="Rotate 15° left" title="Rotate 15° left" onClick={() => set({ azimuthDeg: normaliseAzimuth(s.azimuthDeg - 15) })}>
+          <RotateCcw size={14} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Rotate 15° right" title="Rotate 15° right" onClick={() => set({ azimuthDeg: normaliseAzimuth(s.azimuthDeg + 15) })}>
+          <RotateCw size={14} aria-hidden="true" />
+        </button>
+        {project.listeners.length > 0 && (
+          <label className="field">
+            <span><Crosshair size={11} aria-hidden="true" /> Aim at</span>
+            <select
+              value=""
+              onChange={(e) => {
+                const l = project.listeners.find((x) => x.id === e.target.value)
+                if (!l) return
+                const a = aimAt({ x: s.x, y: s.y, z: s.z }, { x: l.x, y: l.y, z: l.z })
+                set({ azimuthDeg: Math.round(a.azimuthDeg * 2) / 2, tiltDeg: Math.round(a.tiltDeg * 2) / 2 })
+              }}
+            >
+              <option value="">Choose a listener…</option>
+              {project.listeners.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
       {st?.model && <p className="hint">{fmtDb(st.splOneMetreDb)} at 1 m on axis (max SPL {st.model.maxSplDb} dB).</p>}
 

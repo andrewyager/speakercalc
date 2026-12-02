@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
 import { BUILT_IN_LIBRARY } from './model/library'
@@ -9,6 +10,7 @@ import type { Listener, PlacedSpeaker, Project, SpeakerModel } from './model/typ
 import { parseLibrary } from './speakers/validate'
 import { gradientCss, LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './components/colour'
 import { NumberField } from './components/fields'
+import { ListenersPanel } from './components/ListenersPanel'
 import { ResultsPanel } from './components/ResultsPanel'
 import { RoomPanel } from './components/RoomPanel'
 import { RoomView, type MapLayer, type Selection } from './components/RoomView'
@@ -99,11 +101,55 @@ export default function App() {
         ? { point: { x: project.listeners[0].x, y: project.listeners[0].y, z: project.listeners[0].z }, label: project.listeners[0].name }
         : null
 
+  const prepared = useMemo(
+    () => prepareSpeakers(project.room, simSpeakers, project.settings),
+    [project.room, project.settings, simSpeakers],
+  )
+
   const result = useMemo(() => {
     if (!target || simSpeakers.length === 0) return null
-    return analysePoint(prepareSpeakers(project.room, simSpeakers, project.settings), target.point, project.settings)
+    return analysePoint(prepared, target.point, project.settings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, simSpeakers, target?.point.x, target?.point.y, target?.point.z])
+  }, [prepared, target?.point.x, target?.point.y, target?.point.z])
+
+  const listenerResults = useMemo(
+    () => project.listeners.map((l) => (simSpeakers.length ? analysePoint(prepared, { x: l.x, y: l.y, z: l.z }, project.settings) : null)),
+    [project.listeners, prepared, project.settings, simSpeakers.length],
+  )
+
+  // Keyboard: arrows nudge the selection 0.1 m (Shift 1 m); [ and ] rotate a speaker 5° (Shift 15°); Delete removes.
+  useEffect(() => {
+    if (tab !== 'planner' || !selection) return
+    function onKey(e: KeyboardEvent) {
+      const el = e.target as HTMLElement
+      if (el.closest('input, select, textarea')) return
+      const step = e.shiftKey ? 1 : 0.1
+      const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }
+      const sel = selection!
+      if (moves[e.key]) {
+        e.preventDefault()
+        const [dx, dy] = moves[e.key]
+        setProject((p) => {
+          const clampX = (v: number) => Math.round(Math.min(p.room.widthM, Math.max(0, v)) * 10) / 10
+          const clampY = (v: number) => Math.round(Math.min(p.room.lengthM, Math.max(0, v)) * 10) / 10
+          return sel.kind === 'speaker'
+            ? { ...p, speakers: p.speakers.map((s) => (s.id === sel.id ? { ...s, x: clampX(s.x + dx), y: clampY(s.y + dy) } : s)) }
+            : { ...p, listeners: p.listeners.map((l) => (l.id === sel.id ? { ...l, x: clampX(l.x + dx), y: clampY(l.y + dy) } : l)) }
+        })
+      } else if ((e.key === '[' || e.key === ']' || e.key === '{' || e.key === '}') && sel.kind === 'speaker') {
+        e.preventDefault()
+        const delta = (e.key === '[' || e.key === '{' ? -1 : 1) * (e.shiftKey ? 15 : 5)
+        rotate(sel.id, (az) => az + delta)
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        remove(sel)
+      } else if (e.key === 'Escape') {
+        setSelection(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   const usage = useMemo(() => {
     const u: Record<string, number> = {}
@@ -153,6 +199,13 @@ export default function App() {
         ? { ...pr, speakers: pr.speakers.map((s) => (s.id === id ? { ...s, x: p.x, y: p.y } : s)) }
         : { ...pr, listeners: pr.listeners.map((l) => (l.id === id ? { ...l, x: p.x, y: p.y } : l)) },
     )
+  }
+
+  function rotate(id: string, to: (current: number) => number) {
+    setProject((p) => ({
+      ...p,
+      speakers: p.speakers.map((s) => (s.id === id ? { ...s, azimuthDeg: normaliseAzimuth(to(s.azimuthDeg)) } : s)),
+    }))
   }
 
   function remove(sel: NonNullable<Selection>) {
@@ -285,6 +338,7 @@ export default function App() {
               probe={probe}
               onSelect={setSelection}
               onMove={move}
+              onRotate={(id, az) => rotate(id, () => az)}
               onProbe={setProbe}
             />
             <p className="hint legend-shapes">
@@ -294,6 +348,13 @@ export default function App() {
             </p>
           </div>
           <div className="col right">
+            <ListenersPanel
+              listeners={project.listeners}
+              results={listenerResults}
+              targetSplDb={project.settings.targetSplDb}
+              selectedId={selectedListener?.id ?? null}
+              onSelect={(id) => setSelection({ kind: 'listener', id })}
+            />
             <ResultsPanel project={project} statuses={statuses} result={result} pointLabel={target?.label ?? 'a point'} />
           </div>
         </div>

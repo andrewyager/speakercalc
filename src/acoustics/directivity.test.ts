@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  aimAt,
   aimVector,
+  normaliseAzimuth,
   directivityIndexDb,
   directivityQ,
   interpolatePolar,
@@ -85,5 +87,39 @@ describe('off-axis angles', () => {
     const a = offAxisAngles(at, { azimuthDeg: 0, tiltDeg: 45 }, { x: 0, y: 2, z: 0 })
     expect(a.verticalDeg).toBeCloseTo(0, 6)
     expect(a.horizontalDeg).toBeCloseTo(0, 6)
+  })
+})
+
+describe('aiming at a target', () => {
+  const from = { x: 5, y: 0, z: 3 }
+
+  it('is 0°, 0° for a target straight down the room at the same height', () => {
+    const a = aimAt(from, { x: 5, y: 10, z: 3 })
+    expect(a.azimuthDeg).toBeCloseTo(0, 6)
+    expect(a.tiltDeg).toBeCloseTo(0, 6)
+  })
+
+  it('turns +90° for a target towards +x and −90° towards −x', () => {
+    expect(aimAt(from, { x: 15, y: 0, z: 3 }).azimuthDeg).toBeCloseTo(90, 6)
+    expect(aimAt(from, { x: -5, y: 0, z: 3 }).azimuthDeg).toBeCloseTo(-90, 6)
+  })
+
+  it('tilts down 45° to a target as far below as it is away', () => {
+    expect(aimAt(from, { x: 5, y: 2, z: 1 }).tiltDeg).toBeCloseTo(45, 6)
+  })
+
+  it('puts the target exactly on axis', () => {
+    const to = { x: 9, y: 14, z: 1.2 }
+    const a = offAxisAngles(from, aimAt(from, to), to)
+    expect(a.horizontalDeg).toBeCloseTo(0, 6)
+    expect(a.verticalDeg).toBeCloseTo(0, 6)
+  })
+
+  it('normalises azimuth into −180 to 180', () => {
+    expect(normaliseAzimuth(190)).toBe(-170)
+    expect(normaliseAzimuth(-190)).toBe(170)
+    expect(normaliseAzimuth(180)).toBe(180)
+    expect(normaliseAzimuth(-180)).toBe(180)
+    expect(normaliseAzimuth(45)).toBe(45)
   })
 })

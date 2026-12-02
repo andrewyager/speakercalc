@@ -86,6 +86,8 @@ export function RoomPanel({ room, settings, onRoom, onSettings }: Props) {
           <NumberField label="Listening height" unit="m" value={settings.listeningHeightM} min={0} max={room.heightM} step={0.1} onChange={(v) => set('listeningHeightM', v)} />
           <NumberField label="Map resolution" unit="m" value={settings.gridResolutionM} min={0.1} max={5} step={0.1} onChange={(v) => set('gridResolutionM', v)} />
           <NumberField label="Air absorption m" unit="1/m" value={settings.airAbsorptionPerM} min={0} max={0.05} step={0.0001} onChange={(v) => set('airAbsorptionPerM', v)} />
+          <NumberField label="Target level" unit="dB" value={settings.targetSplDb} min={50} max={130} step={1} onChange={(v) => set('targetSplDb', v)} />
+          <NumberField label="Headroom" unit="dB" value={settings.headroomDb} min={0} max={30} step={1} onChange={(v) => set('headroomDb', v)} />
           <NumberField label="Precedence window" unit="ms" value={settings.precedenceWindowMs} min={1} max={100} step={1} onChange={(v) => set('precedenceWindowMs', v)} />
           <NumberField label="Significance" unit="dB" value={settings.significanceDb} min={1} max={30} step={1} onChange={(v) => set('significanceDb', v)}
             title="Arrivals further than this below the loudest are ignored for precedence" />
