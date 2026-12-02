@@ -315,3 +315,23 @@ input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; bord
 .view3d-tools .spacer { flex: 1; }
 .canvas3d { display: block; max-width: 100%; cursor: grab; touch-action: none; border-radius: 4px; }
 .canvas3d:active { cursor: grabbing; }
+
+/* Listen: in the room */
+.listen-tab { flex: 1; display: flex; flex-direction: column; }
+.listen-modes { align-self: flex-start; margin: 10px 10px 0; }
+.listen-plan { max-height: calc(100vh - 360px); }
+.listen-plan .speaker { cursor: pointer; }
+.listen-plan .speaker.muted .handle { fill: transparent; stroke: var(--muted); stroke-dasharray: 0.3 0.2; }
+.listen-plan .speaker.muted .tag { fill: var(--muted); }
+.listen-plan .ray { stroke-width: 0.06; stroke-dasharray: 0.4 0.3; opacity: 0.6; }
+.listen-plan .ray.main { stroke: var(--main); }
+.listen-plan .ray.delay { stroke: var(--delay); }
+.listen-plan .listener-ghost { fill: none; stroke: var(--muted); stroke-width: 0.08; }
+.you circle { fill: #fff; stroke: var(--accent); stroke-width: 0.2; }
+.you line { stroke: var(--accent); stroke-width: 0.3; stroke-linecap: round; }
+.listen-pos { margin-top: 10px; }
+.listen-pos input[type='range'] { padding: 0; }
+.volume { gap: 6px; }
+.volume input { width: 120px; }
+tr.muted-row td { color: var(--muted); text-decoration: line-through; }
+tr.muted-row td:last-child { text-decoration: none; }

@@ -252,8 +252,11 @@ export default function App() {
       <header className="toolbar">
         <h1><Speaker size={22} aria-hidden="true" /> Speaker Planner</h1>
         <nav className="tabs" aria-label="Views">
-          <button type="button" className={tab === 'planner' ? 'active' : ''} onClick={() => setTab('planner')}>
+          <button type="button" className={tab === 'planner' && viewMode === 'plan' ? 'active' : ''} onClick={() => { setTab('planner'); setViewMode('plan') }}>
             <LayoutGrid size={16} aria-hidden="true" /> Planner
+          </button>
+          <button type="button" className={tab === 'planner' && viewMode === '3d' ? 'active' : ''} onClick={() => { setTab('planner'); setViewMode('3d') }}>
+            <Box size={16} aria-hidden="true" /> 3D view
           </button>
           <button type="button" className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}>
             <AudioLines size={16} aria-hidden="true" /> Speaker profiles
@@ -290,7 +293,7 @@ export default function App() {
       {tab === 'library' ? (
         <SpeakerLibraryEditor library={library} onChange={setLibrary} usage={usage} />
       ) : tab === 'listen' ? (
-        <ListenView project={project} listenerResults={listenerResults} />
+        <ListenView project={project} listenerResults={listenerResults} statuses={statuses} simSpeakers={simSpeakers} />
       ) : tab === 'sheet' ? (
         <WorkedSheet project={project} statuses={statuses} simSpeakers={simSpeakers} listenerResults={listenerResults} grid={grid} range={range} />
       ) : (

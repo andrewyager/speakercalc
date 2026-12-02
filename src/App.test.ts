@@ -43,8 +43,13 @@ describe('app smoke test', () => {
   })
 
   it('renders the listening demo', () => {
-    const html = renderToString(createElement(ListenView, { project: defaultProject(), listenerResults: [] }))
-    expect(html).toContain('Hear the precedence effect')
+    const project = defaultProject()
+    const statuses = speakerStatuses(project, BUILT_IN_LIBRARY)
+    const html = renderToString(createElement(ListenView, { project, listenerResults: [], statuses, simSpeakers: toSimSpeakers(project, statuses) }))
+      .replace(/<!-- -->/g, '')
+    expect(html).toContain('Stand in the room and listen')
+    expect(html).toContain('Precedence lab')
+    expect(html).toContain('Main L')
   })
 
   it('renders the 3D view shell', () => {

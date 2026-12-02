@@ -63,6 +63,8 @@ export interface Arrival {
   timeMs: number
   levelDb: number
   pathM: number
+  /** Where the sound appears to come from: the speaker, or its mirror image for a reflection. */
+  from?: Point3
 }
 
 /** Sound power level: Lw = SPL(1 m, on axis) + 10 log10(4π / Q). */
@@ -179,6 +181,7 @@ function imageArrival(p: PreparedSpeaker, image: ImageSource, point: Point3, set
     timeMs: s.delayMs + travelTimeMs(pathM, settings.temperatureC),
     levelDb,
     pathM,
+    from: image.position,
   }
 }
 

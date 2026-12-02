@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Headphones, Play, Square, Timer, Download } from 'lucide-react'
+import { FlaskConical, Footprints, Headphones, Play, Square, Timer, Download } from 'lucide-react'
 import { arrivalDifference, precedenceZone, SUMMING_WINDOW_MS, ZONE_TEXT, type PrecedenceZone } from '../acoustics/listen'
-import type { PointResult } from '../acoustics/simulate'
+import type { PointResult, SimSpeaker } from '../acoustics/simulate'
+import type { SpeakerStatus } from '../model/project'
+import { RoomListen } from './RoomListen'
 import { PrecedenceDemo, type DemoParams } from '../audio/engine'
 import { SIGNALS, type SignalKind } from '../audio/signals'
 import type { Project } from '../model/types'
@@ -21,7 +23,27 @@ const ZONE_COLOURS: Record<PrecedenceZone, string> = {
 
 const SWEEP = { from: -20, to: 80, seconds: 25 }
 
-export function ListenView({ project, listenerResults }: Props) {
+/** The Listen tab: stand in the room (default), or the two-speaker precedence lab. */
+export function ListenView(props: Props & { statuses: Record<string, SpeakerStatus>; simSpeakers: SimSpeaker[] }) {
+  const [mode, setMode] = useState<'room' | 'lab'>('room')
+  return (
+    <div className="listen-tab">
+      <nav className="tabs listen-modes" aria-label="Listening mode">
+        <button type="button" className={mode === 'room' ? 'active' : ''} aria-pressed={mode === 'room'} onClick={() => setMode('room')}>
+          <Footprints size={15} aria-hidden="true" /> In the room
+        </button>
+        <button type="button" className={mode === 'lab' ? 'active' : ''} aria-pressed={mode === 'lab'} onClick={() => setMode('lab')}>
+          <FlaskConical size={15} aria-hidden="true" /> Precedence lab
+        </button>
+      </nav>
+      {mode === 'room'
+        ? <RoomListen project={props.project} statuses={props.statuses} simSpeakers={props.simSpeakers} />
+        : <PrecedenceLab project={props.project} listenerResults={props.listenerResults} />}
+    </div>
+  )
+}
+
+export function PrecedenceLab({ project, listenerResults }: Props) {
   const demo = useRef<PrecedenceDemo | null>(null)
   const [playing, setPlaying] = useState(false)
   const [signal, setSignal] = useState<SignalKind>('clicks')
