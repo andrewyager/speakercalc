@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Download, FilePlus, Headphones, LayoutGrid, Plus, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import { AudioLines, Download, FilePlus, Headphones, LayoutGrid, Plus, Printer, Speaker, Thermometer, Upload, User } from 'lucide-react'
 import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
@@ -12,6 +12,7 @@ import { gradientCss, LOCALISATION_COLOURS, LOCALISATION_LABELS, rgb } from './c
 import { NumberField } from './components/fields'
 import { ListenersPanel } from './components/ListenersPanel'
 import { ListenView } from './components/ListenView'
+import { WorkedSheet } from './components/WorkedSheet'
 import { ResultsPanel } from './components/ResultsPanel'
 import { RoomPanel } from './components/RoomPanel'
 import { RoomView, type MapLayer, type Selection } from './components/RoomView'
@@ -258,6 +259,9 @@ export default function App() {
           <button type="button" className={tab === 'listen' ? 'active' : ''} onClick={() => setTab('listen')}>
             <Headphones size={16} aria-hidden="true" /> Listen
           </button>
+          <button type="button" className={tab === 'sheet' ? 'active' : ''} onClick={() => setTab('sheet')}>
+            <Printer size={16} aria-hidden="true" /> Worked sheet
+          </button>
         </nav>
         {tab === 'planner' && (
           <div className="tools">
@@ -285,6 +289,8 @@ export default function App() {
         <SpeakerLibraryEditor library={library} onChange={setLibrary} usage={usage} />
       ) : tab === 'listen' ? (
         <ListenView project={project} listenerResults={listenerResults} />
+      ) : tab === 'sheet' ? (
+        <WorkedSheet project={project} statuses={statuses} simSpeakers={simSpeakers} listenerResults={listenerResults} grid={grid} range={range} />
       ) : (
         <div className="planner">
           <div className="col left">

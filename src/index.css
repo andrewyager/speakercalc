@@ -212,11 +212,7 @@ svg.room { display: block; width: 100%; height: auto; max-height: calc(100vh - 1
 .polar-h { fill: rgb(63 182 255 / 0.15); stroke: var(--accent); stroke-width: 1.8; }
 .polar-v { fill: none; stroke: var(--main); stroke-width: 1.5; stroke-dasharray: 5 3; }
 
-@media print {
-  :root { color-scheme: light; --bg: #fff; --panel: #fff; --panel-2: #f3f4f6; --text: #111; --muted: #555; --line: #ccc; --line-2: #bbb; }
-  .toolbar .tools, .col.left, .map-controls, button { display: none !important; }
-  .planner { display: block; }
-}
+
 
 .rotate-knob { fill: #fff; stroke: var(--accent); stroke-width: 0.15; cursor: grab; }
 .rotate-knob:hover { fill: var(--accent); }
@@ -252,3 +248,61 @@ input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; bord
 .zone-scale .marker { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; }
 .tries { padding-left: 18px; margin: 0; color: var(--text); }
 .tries li { margin-bottom: 6px; }
+
+/* Worked sheet: always light, like paper. */
+.sheet-wrap { flex: 1; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.sheet-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; max-width: 210mm; }
+.sheet {
+  color-scheme: light; background: #fff; color: #111; width: 100%; max-width: 210mm;
+  padding: 14mm 14mm 10mm; border-radius: 4px; box-shadow: 0 6px 30px rgb(0 0 0 / 0.5);
+  font-size: 11px; line-height: 1.45;
+}
+.sheet h1 { font-size: 20px; }
+.sheet h2 { font-size: 13px; color: #111; letter-spacing: 0; text-transform: none; border-bottom: 2px solid #111; padding-bottom: 2px; margin: 16px 0 8px; }
+.sheet h3 { font-size: 11.5px; margin: 8px 0 3px; }
+.sheet p { margin: 3px 0; }
+.sheet .mono { font-size: 10.5px; line-height: 1.6; }
+.sheet b { font-weight: 700; }
+.sheet-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 3px solid #111; padding-bottom: 8px; }
+.sheet-head p { color: #555; }
+.sheet-head dl { display: grid; grid-template-columns: auto auto; gap: 1px 10px; margin: 0; }
+.sheet-head dt { color: #555; }
+.sheet-head dd { margin: 0; font-weight: 600; }
+.inline-input { background: transparent; color: #111; border: none; border-bottom: 1px dotted #999; padding: 0; width: 140px; font-weight: 600; }
+.sheet-table { border-collapse: collapse; width: 100%; margin: 4px 0; }
+.sheet-table th, .sheet-table td { text-align: left; padding: 3px 6px; vertical-align: top; }
+.sheet-table th { font-weight: 600; color: #333; }
+.sheet-table.grid th, .sheet-table.grid td { border: 1px solid #ccc; }
+.sheet-table.grid thead th { background: #f1f2f4; }
+.sheet-table tr.total td { font-weight: 700; }
+.sheet-table td.source { word-break: break-all; font-size: 9.5px; }
+.sheet .formula { font-family: 'JetBrains Mono', ui-monospace, monospace; background: #f4f5f7; padding: 4px 8px; border-left: 3px solid #111; }
+.sheet .work { border-top: 1px solid #ddd; padding-top: 4px; margin-top: 6px; }
+.sheet-warnings { color: #8a4b00; margin: 6px 0; padding-left: 16px; }
+.assumptions { padding-left: 16px; margin: 0; }
+.assumptions li { margin-bottom: 3px; }
+.plan { width: 100%; max-height: 150mm; display: block; }
+.plan text { fill: #111; font-family: inherit; }
+.plan-grid { stroke: #000; stroke-opacity: 0.12; stroke-width: 0.05; }
+.plan-outline { fill: none; stroke: #111; stroke-width: 0.15; }
+.plan-aim { stroke: #111; stroke-width: 0.12; }
+.plan-main { fill: #fff; stroke: #111; stroke-width: 0.15; }
+.plan-delay { fill: #ddd; stroke: #111; stroke-width: 0.15; }
+.plan-listener { fill: #fff; stroke: #111; stroke-width: 0.12; }
+.plan .plan-num { font-weight: 700; }
+.plan .plan-label { paint-order: stroke; stroke: #fff; stroke-width: 0.25; }
+.caption { color: #444; font-size: 10px; }
+.sheet-legend { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #444; }
+.sheet-legend .bar { width: 160px; height: 8px; }
+.sheet-foot { margin-top: 14px; border-top: 1px solid #ccc; padding-top: 4px; color: #666; font-size: 9.5px; }
+
+@media print {
+  @page { size: A4; margin: 12mm; }
+  :root, body { background: #fff !important; color-scheme: light; }
+  .toolbar, .no-print, .error.banner { display: none !important; }
+  .sheet-wrap { padding: 0; display: block; }
+  .sheet { box-shadow: none; padding: 0; max-width: none; border-radius: 0; }
+  .avoid-break, .listener-work, .sheet-table tr { break-inside: avoid; }
+  .sheet h2 { break-after: avoid; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

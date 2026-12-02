@@ -2,7 +2,11 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import App from './App'
+import { ListenView } from './components/ListenView'
 import { SpeakerLibraryEditor } from './components/SpeakerLibraryEditor'
+import { WorkedSheet } from './components/WorkedSheet'
+import { analysePoint, prepareSpeakers } from './acoustics/simulate'
+import { defaultProject, speakerStatuses, toSimSpeakers } from './model/project'
 import { BUILT_IN_LIBRARY } from './model/library'
 
 describe('app smoke test', () => {
@@ -19,5 +23,26 @@ describe('app smoke test', () => {
     const html = renderToString(createElement(SpeakerLibraryEditor, { library: BUILT_IN_LIBRARY, onChange: () => {}, usage: {} }))
     expect(html).toContain('EX-12')
     expect(html).toContain('Off-axis response')
+  })
+
+  it('renders the worked sheet with full working for the default project', () => {
+    const project = defaultProject()
+    const statuses = speakerStatuses(project, BUILT_IN_LIBRARY)
+    const sims = toSimSpeakers(project, statuses)
+    const prepared = prepareSpeakers(project.room, sims, project.settings)
+    const results = project.listeners.map((l) => analysePoint(prepared, { x: l.x, y: l.y, z: l.z }, project.settings))
+    const html = renderToString(createElement(WorkedSheet, {
+      project, statuses, simSpeakers: sims, listenerResults: results, grid: null, range: { min: 70, max: 100 },
+    })).replace(/<!-- -->/g, '')
+    expect(html).toContain('Delay times')
+    expect(html).toContain('Direct total = 10 log')
+    expect(html).toContain('RT60 (Sabine) = 0.161')
+    expect(html).toContain('martin-audio.com')
+    expect(html).not.toContain('NaN')
+  })
+
+  it('renders the listening demo', () => {
+    const html = renderToString(createElement(ListenView, { project: defaultProject(), listenerResults: [] }))
+    expect(html).toContain('Hear the precedence effect')
   })
 })
