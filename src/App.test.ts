@@ -5,6 +5,7 @@ import App from './App'
 import { ListenView } from './components/ListenView'
 import { SpeakerLibraryEditor } from './components/SpeakerLibraryEditor'
 import { WorkedSheet } from './components/WorkedSheet'
+import { View3D } from './components/View3D'
 import { analysePoint, prepareSpeakers } from './acoustics/simulate'
 import { defaultProject, speakerStatuses, toSimSpeakers } from './model/project'
 import { BUILT_IN_LIBRARY } from './model/library'
@@ -44,5 +45,15 @@ describe('app smoke test', () => {
   it('renders the listening demo', () => {
     const html = renderToString(createElement(ListenView, { project: defaultProject(), listenerResults: [] }))
     expect(html).toContain('Hear the precedence effect')
+  })
+
+  it('renders the 3D view shell', () => {
+    const project = defaultProject()
+    const html = renderToString(createElement(View3D, {
+      project, statuses: speakerStatuses(project, BUILT_IN_LIBRARY), grid: null, layer: 'total',
+      range: { min: 70, max: 100 }, selection: null, focus: null,
+    }))
+    expect(html).toContain('canvas')
+    expect(html).toContain('Level as height')
   })
 })

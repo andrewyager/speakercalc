@@ -77,3 +77,40 @@ export function imageSources(room: Room, source: Point3, maxOrder: number): Imag
   }
   return out.sort((a, b) => a.order - b.order)
 }
+
+export interface ReflectionPath {
+  surface: SurfaceId
+  /** Where the sound hits the surface. */
+  point: Point3
+  /** Total path length speaker → surface → listener, metres. */
+  lengthM: number
+  /** Energy kept at the bounce: (1 − α)(1 − s). */
+  energyFactor: number
+}
+
+/**
+ * First-order reflection paths from a speaker to a listener: one per
+ * surface that reflects anything. The bounce point is where the line from
+ * the image source to the listener crosses that surface.
+ */
+export function firstOrderPaths(room: Room, source: Point3, listener: Point3): ReflectionPath[] {
+  const out: ReflectionPath[] = []
+  for (const image of imageSources(room, source, 1)) {
+    if (image.order !== 1) continue
+    const surface = SURFACE_IDS.find((id) => image.hits[id] === 1)!
+    const axis = surface === 'left' || surface === 'right' ? 'x' : surface === 'front' || surface === 'back' ? 'y' : 'z'
+    const plane = { left: 0, right: room.widthM, front: 0, back: room.lengthM, floor: 0, ceiling: room.heightM }[surface]
+    const span = listener[axis] - image.position[axis]
+    if (span === 0) continue
+    const t = (plane - image.position[axis]) / span
+    if (t < 0 || t > 1) continue
+    const point = {
+      x: image.position.x + t * (listener.x - image.position.x),
+      y: image.position.y + t * (listener.y - image.position.y),
+      z: image.position.z + t * (listener.z - image.position.z),
+    }
+    const lengthM = Math.hypot(listener.x - image.position.x, listener.y - image.position.y, listener.z - image.position.z)
+    out.push({ surface, point, lengthM, energyFactor: image.energyFactor })
+  }
+  return out
+}

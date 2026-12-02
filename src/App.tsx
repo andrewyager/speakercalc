@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Download, FilePlus, Headphones, LayoutGrid, Plus, Printer, Speaker, Thermometer, Upload, User } from 'lucide-react'
+import { AudioLines, Box, Download, Map as MapIcon, FilePlus, Headphones, LayoutGrid, Plus, Printer, Speaker, Thermometer, Upload, User } from 'lucide-react'
 import { normaliseAzimuth } from './acoustics/directivity'
 import type { Point } from './acoustics/geometry'
 import { analysePoint, gridStats, prepareSpeakers, simulateGrid } from './acoustics/simulate'
@@ -13,6 +13,7 @@ import { NumberField } from './components/fields'
 import { ListenersPanel } from './components/ListenersPanel'
 import { ListenView } from './components/ListenView'
 import { WorkedSheet } from './components/WorkedSheet'
+import { View3D } from './components/View3D'
 import { ResultsPanel } from './components/ResultsPanel'
 import { RoomPanel } from './components/RoomPanel'
 import { RoomView, type MapLayer, type Selection } from './components/RoomView'
@@ -59,6 +60,7 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null)
   const [probe, setProbe] = useState<Point | null>(null)
   const [layer, setLayer] = useState<MapLayer>('total')
+  const [viewMode, setViewMode] = useState<'plan' | '3d'>('plan')
   const [autoRange, setAutoRange] = useState(true)
   const [manualRange, setManualRange] = useState({ min: 70, max: 110 })
   const [error, setError] = useState<string | null>(null)
@@ -308,6 +310,14 @@ export default function App() {
           </div>
           <div className="col centre">
             <div className="map-controls">
+              <div className="tabs small" role="group" aria-label="View">
+                <button type="button" className={viewMode === 'plan' ? 'active' : ''} aria-pressed={viewMode === 'plan'} onClick={() => setViewMode('plan')}>
+                  <MapIcon size={14} aria-hidden="true" /> Plan
+                </button>
+                <button type="button" className={viewMode === '3d' ? 'active' : ''} aria-pressed={viewMode === '3d'} onClick={() => setViewMode('3d')}>
+                  <Box size={14} aria-hidden="true" /> 3D
+                </button>
+              </div>
               <label className="field inline"><span>Map</span>
                 <select value={layer} onChange={(e) => setLayer(e.target.value as MapLayer)}>
                   {LAYERS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -341,6 +351,9 @@ export default function App() {
                 <span>{range.max} dB</span>
               </div>
             )}
+            {viewMode === '3d' ? (
+              <View3D project={project} statuses={statuses} grid={grid} layer={layer} range={range} selection={selection} focus={target?.point ?? null} />
+            ) : (
             <RoomView
               project={project}
               statuses={statuses}
@@ -354,6 +367,7 @@ export default function App() {
               onRotate={(id, az) => rotate(id, () => az)}
               onProbe={setProbe}
             />
+            )}
             <p className="hint legend-shapes">
               Square: main speaker · triangle: delay speaker · circle: listener · cross: probe.
               Map drawn at {project.settings.listeningHeightM} m, {project.settings.gridResolutionM} m cells,

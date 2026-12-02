@@ -38,6 +38,13 @@ speaker profile creator builds and validates the speaker library.
 - Data types for speakers, rooms and projects: `src/model/`.
 - Speaker file parsing and validation (pure, tested): `src/speakers/`.
 - Screen components: `src/components/`. `src/App.tsx` wires them together.
+- Web Audio for the Listen tab: `src/audio/` (signal generation is pure and
+  tested; `engine.ts` is the browser-only graph). What a listener should hear
+  is decided in `src/acoustics/listen.ts`, not in the component.
+- 3D view: camera maths in `src/view3d/` (pure, tested), drawing on a 2D
+  canvas in `src/components/View3D.tsx`. No 3D library.
+- The worked sheet (`src/components/WorkedSheet.tsx`) shows numbers from
+  `src/acoustics/working.ts`, which must equal what the simulator uses.
 - Example speaker data: `data/`. The app ships with the same models built in.
 
 ## Units and conventions
