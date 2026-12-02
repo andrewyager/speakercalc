@@ -11,7 +11,7 @@ describe('app smoke test', () => {
     expect(html).toContain('Speaker Planner')
     expect(html).toContain('Main L')
     expect(html).toContain('Delay times')
-    expect(html).toContain('Listeners (1)')
+    expect(html.replace(/<!-- -->/g, '')).toContain('Listeners (1)')
     expect(html).toContain('Back of room')
   })
 
